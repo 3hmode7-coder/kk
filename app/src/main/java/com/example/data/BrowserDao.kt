@@ -109,3 +109,51 @@ interface NetworkLogDao {
     @Query("DELETE FROM network_logs")
     suspend fun clearAll()
 }
+
+@Dao
+interface DownloadDao {
+    @Query("SELECT * FROM downloads ORDER BY createdAt DESC LIMIT 100")
+    fun observeAll(): Flow<List<DownloadEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: DownloadEntity): Long
+
+    @Query("UPDATE downloads SET status = :status WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String)
+
+    @Query("DELETE FROM downloads WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM downloads")
+    suspend fun clearAll()
+}
+
+@Dao
+interface SitePermissionDao {
+    @Query("SELECT * FROM site_permissions ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<SitePermissionEntity>>
+
+    @Query("SELECT * FROM site_permissions WHERE host = :host LIMIT 1")
+    suspend fun getByHost(host: String): SitePermissionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(permission: SitePermissionEntity)
+
+    @Query("DELETE FROM site_permissions WHERE host = :host")
+    suspend fun deleteByHost(host: String)
+
+    @Query("DELETE FROM site_permissions")
+    suspend fun clearAll()
+}
+
+@Dao
+interface SavedSessionDao {
+    @Query("SELECT * FROM saved_sessions ORDER BY savedAt DESC LIMIT 30")
+    fun observeAll(): Flow<List<SavedSessionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(session: SavedSessionEntity): Long
+
+    @Query("DELETE FROM saved_sessions WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}

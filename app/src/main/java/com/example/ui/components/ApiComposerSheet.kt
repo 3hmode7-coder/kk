@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,13 +36,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,8 +57,11 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.engine.ApiAuthType
 import com.example.engine.ApiComposerDraft
 import com.example.engine.NetworkProbeResult
 import com.example.engine.UrlUtils
@@ -57,6 +70,7 @@ import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.MonoSmallStyle
+import com.example.ui.theme.PrivateViolet
 import com.example.ui.theme.Status2xx
 import com.example.ui.theme.Status4xx
 import com.example.ui.theme.Status5xx
@@ -69,7 +83,10 @@ fun ApiComposerSheet(
     draft: ApiComposerDraft,
     result: NetworkProbeResult?,
     isExecuting: Boolean,
+    isHardwareKeystoreReady: Boolean,
     onDraftChange: ((ApiComposerDraft) -> ApiComposerDraft) -> Unit,
+    onSaveAuthKeystore: () -> Unit,
+    onClearAuthKeystore: () -> Unit,
     onSendRequest: () -> Unit,
     onCopyMessage: (String) -> Unit,
     onDismiss: () -> Unit
@@ -78,6 +95,7 @@ fun ApiComposerSheet(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val supportsBody = draft.method in setOf("POST", "PUT", "PATCH", "DELETE")
+    var revealSecret by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -94,12 +112,12 @@ fun ApiComposerSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "مختبر طلبات HTTP / API",
+                text = "مستكشف ومختبر API (API Explorer)",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "أرسل طلبات حقيقية بترويسات وحمولة مخصصة عبر OkHttp مع الحفظ التلقائي في Room.",
+                text = "يدعم GET/POST/PUT/PATCH/DELETE، المعاملات، الترويسات، JSON، ومصادقة Bearer/API Key المشفّرة عبر Android Keystore.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -130,7 +148,7 @@ fun ApiComposerSheet(
                 }
             }
 
-            // Endpoint URL
+            // Endpoint URL + Query Parameters + Headers + Body
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 OutlinedTextField(
                     value = draft.url,
@@ -144,7 +162,154 @@ fun ApiComposerSheet(
                         .testTag("api_composer_url_input")
                 )
 
-                // Custom Headers
+                OutlinedTextField(
+                    value = draft.queryParamsText,
+                    onValueChange = { value -> onDraftChange { it.copy(queryParamsText = value) } },
+                    label = { Text("Query Parameters (key=value per line)") },
+                    placeholder = { Text("page=1\nlimit=20", style = MonoSmallStyle) },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(16.dp),
+                    textStyle = MonoSmallStyle,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("api_composer_params_input")
+                )
+            }
+
+            // Authentication Card (Android Keystore encrypted)
+            GlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                accentColor = PrivateViolet,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.Key, contentDescription = null, tint = PrivateViolet, modifier = Modifier.size(17.dp))
+                            Text("المصادقة (Auth)", style = MaterialTheme.typography.titleSmall)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Status2xx.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, Status2xx.copy(alpha = 0.4f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Default.Lock, contentDescription = null, tint = Status2xx, modifier = Modifier.size(11.dp))
+                                Text(
+                                    text = if (isHardwareKeystoreReady) "Keystore AES-GCM" else "تشفير محلي",
+                                    style = MonoSmallStyle,
+                                    color = Status2xx
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ApiAuthType.entries.forEach { type ->
+                            FilterChip(
+                                selected = draft.authType == type,
+                                onClick = { onDraftChange { it.copy(authType = type) } },
+                                label = { Text(type.labelAr, style = MaterialTheme.typography.labelMedium) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PrivateViolet.copy(alpha = 0.24f),
+                                    selectedLabelColor = DevCyan
+                                ),
+                                modifier = Modifier.testTag("api_auth_${type.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    if (draft.authType != ApiAuthType.NONE) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            if (draft.authType == ApiAuthType.BEARER) {
+                                OutlinedTextField(
+                                    value = draft.bearerToken,
+                                    onValueChange = { v -> onDraftChange { it.copy(bearerToken = v) } },
+                                    label = { Text("Bearer Token (Redacted in logs)") },
+                                    singleLine = true,
+                                    visualTransformation = if (revealSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        IconButton(onClick = { revealSecret = !revealSecret }) {
+                                            Icon(
+                                                imageVector = if (revealSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                contentDescription = "إظهار أو إخفاء الرمز"
+                                            )
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    textStyle = MonoSmallStyle,
+                                    modifier = Modifier.fillMaxWidth().testTag("api_auth_bearer_input")
+                                )
+                            } else if (draft.authType == ApiAuthType.API_KEY) {
+                                OutlinedTextField(
+                                    value = draft.apiKeyHeader,
+                                    onValueChange = { v -> onDraftChange { it.copy(apiKeyHeader = v) } },
+                                    label = { Text("Header Name (e.g. X-API-Key)") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    textStyle = MonoSmallStyle,
+                                    modifier = Modifier.fillMaxWidth().testTag("api_auth_key_header_input")
+                                )
+                                OutlinedTextField(
+                                    value = draft.apiKeyValue,
+                                    onValueChange = { v -> onDraftChange { it.copy(apiKeyValue = v) } },
+                                    label = { Text("API Key Value (Redacted in logs)") },
+                                    singleLine = true,
+                                    visualTransformation = if (revealSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        IconButton(onClick = { revealSecret = !revealSecret }) {
+                                            Icon(
+                                                imageVector = if (revealSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                contentDescription = "إظهار أو إخفاء المفتاح"
+                                            )
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    textStyle = MonoSmallStyle,
+                                    modifier = Modifier.fillMaxWidth().testTag("api_auth_key_value_input")
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            OutlinedButton(
+                                onClick = onSaveAuthKeystore,
+                                modifier = Modifier.testTag("api_auth_save_keystore_btn")
+                            ) {
+                                Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("حفظ مشفّر", style = MaterialTheme.typography.labelMedium)
+                            }
+                            TextButton(onClick = onClearAuthKeystore) {
+                                Text("مسح المفاتيح", color = Status5xx, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 OutlinedTextField(
                     value = draft.headersText,
                     onValueChange = { value -> onDraftChange { it.copy(headersText = value) } },
@@ -213,9 +378,9 @@ fun ApiComposerSheet(
                 val formattedBody = remember(result.bodyPreview) {
                     UrlUtils.prettyPrintJsonIfPossible(result.bodyPreview)
                 }
-                val shareableText = remember(draft, result, formattedBody) {
+                val shareableText = remember(draft.url, draft.method, result, formattedBody) {
                     buildString {
-                        appendLine("${draft.method} ${draft.url}")
+                        appendLine("${draft.method} ${UrlUtils.appendQueryParams(draft.url, draft.queryParamsText)}")
                         appendLine("Status: ${result.statusCode} ${result.statusText}")
                         appendLine("Duration: ${result.durationMs} ms | Size: ${UrlUtils.formatBytes(result.sizeBytes)}")
                         if (result.responseHeaders.isNotEmpty()) {

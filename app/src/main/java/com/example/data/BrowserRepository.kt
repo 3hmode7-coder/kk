@@ -2,6 +2,7 @@ package com.example.data
 
 import com.example.engine.BuiltInExtensionsCatalog
 import com.example.engine.NetworkRequestLog
+import com.example.engine.UrlUtils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.Locale
@@ -15,12 +16,18 @@ class BrowserRepository(
     private val bookmarkDao = database.bookmarkDao()
     private val historyDao = database.historyDao()
     val networkLogDao: NetworkLogDao = database.networkLogDao()
+    private val downloadDao = database.downloadDao()
+    private val sitePermissionDao = database.sitePermissionDao()
+    private val savedSessionDao = database.savedSessionDao()
 
     private val networkWriteCounter = AtomicInteger(0)
 
     val extensions: Flow<List<BrowserExtensionEntity>> = extensionDao.observeAll()
     val bookmarks: Flow<List<BookmarkEntity>> = bookmarkDao.observeAll()
     val history: Flow<List<HistoryEntity>> = historyDao.observeRecent()
+    val downloads: Flow<List<DownloadEntity>> = downloadDao.observeAll()
+    val sitePermissions: Flow<List<SitePermissionEntity>> = sitePermissionDao.observeAll()
+    val savedSessions: Flow<List<SavedSessionEntity>> = savedSessionDao.observeAll()
     val settings: Flow<BrowserSettings> = preferences.settingsFlow
 
     val persistedNetworkLogs: Flow<List<NetworkRequestLog>> = networkLogDao.observeRecent(400)
@@ -43,6 +50,7 @@ class BrowserRepository(
         val sanitized = log.copy(
             requestHeaders = redactSensitiveHeaders(log.requestHeaders),
             responseHeaders = redactSensitiveHeaders(log.responseHeaders),
+            requestBodyPreview = UrlUtils.redactSensitiveBodyText(log.requestBodyPreview),
             isPersisted = true
         )
         networkLogDao.upsert(sanitized.toEntity())
@@ -107,6 +115,34 @@ class BrowserRepository(
     suspend fun deleteHistoryItem(id: Long) = historyDao.deleteById(id)
     suspend fun clearHistory() = historyDao.clearAll()
 
+    // Downloads management
+    suspend fun recordDownload(entity: DownloadEntity): Long = downloadDao.insert(entity)
+    suspend fun updateDownloadStatus(id: Long, status: String) = downloadDao.updateStatus(id, status)
+    suspend fun deleteDownload(id: Long) = downloadDao.deleteById(id)
+    suspend fun clearDownloads() = downloadDao.clearAll()
+
+    // Site permissions management
+    suspend fun getSitePermission(host: String): SitePermissionEntity? =
+        sitePermissionDao.getByHost(host.lowercase(Locale.US))
+
+    suspend fun upsertSitePermission(permission: SitePermissionEntity) {
+        sitePermissionDao.upsert(
+            permission.copy(
+                host = permission.host.trim().lowercase(Locale.US),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun deleteSitePermission(host: String) =
+        sitePermissionDao.deleteByHost(host.lowercase(Locale.US))
+
+    suspend fun clearSitePermissions() = sitePermissionDao.clearAll()
+
+    // Saved tab sessions
+    suspend fun saveSession(session: SavedSessionEntity): Long = savedSessionDao.insert(session)
+    suspend fun deleteSession(id: Long) = savedSessionDao.deleteById(id)
+
     suspend fun setDarkTheme(enabled: Boolean) = preferences.setDarkTheme(enabled)
     suspend fun setDefaultDesktopMode(enabled: Boolean) = preferences.setDefaultDesktopMode(enabled)
     suspend fun setAutoRecordNetwork(enabled: Boolean) = preferences.setAutoRecordNetwork(enabled)
@@ -122,7 +158,9 @@ class BrowserRepository(
             "cookie",
             "set-cookie",
             "x-api-key",
-            "x-auth-token"
+            "x-auth-token",
+            "api-key",
+            "x-access-token"
         )
         return headers.mapValues { (key, value) ->
             if (key.lowercase(Locale.US) in sensitive) "[REDACTED]" else value

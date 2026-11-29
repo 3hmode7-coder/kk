@@ -309,11 +309,68 @@ object ExtensionScripts {
                 };
               }
 
+              // Capture unhandled errors & promise rejections with Stack Traces
+              window.addEventListener('error', function(ev) {
+                try {
+                  var stack = (ev.error && ev.error.stack) ? String(ev.error.stack).slice(0, 2000) : '';
+                  send('console_stack', {
+                    severity: 'ERROR',
+                    message: ev.message || 'Uncaught Error',
+                    source: ev.filename || location.href,
+                    lineNumber: ev.lineno || 0,
+                    stackTrace: stack
+                  });
+                } catch(e) {}
+              });
+              window.addEventListener('unhandledrejection', function(ev) {
+                try {
+                  var reason = ev.reason;
+                  var msg = (reason && reason.message) ? reason.message : String(reason || 'Unhandled Promise Rejection');
+                  var stack = (reason && reason.stack) ? String(reason.stack).slice(0, 2000) : '';
+                  send('console_stack', {
+                    severity: 'ERROR',
+                    message: 'UnhandledRejection: ' + msg,
+                    source: location.href,
+                    lineNumber: 0,
+                    stackTrace: stack
+                  });
+                } catch(e) {}
+              });
+              if (window.console && console.error) {
+                var origErr = console.error;
+                console.error = function() {
+                  try {
+                    var args = Array.prototype.slice.call(arguments);
+                    var msg = args.map(function(a) { return (a && a.message) ? a.message : String(a); }).join(' ');
+                    var errObj = args.find(function(a) { return a && a.stack; });
+                    var stack = errObj ? String(errObj.stack).slice(0, 1500) : (new Error().stack || '').split('\n').slice(2, 8).join('\n');
+                    send('console_stack', {
+                      severity: 'ERROR',
+                      message: msg.slice(0, 1000),
+                      source: location.href,
+                      lineNumber: 0,
+                      stackTrace: stack
+                    });
+                  } catch(e) {}
+                  return origErr.apply(console, arguments);
+                };
+              }
+
               // Expose helper collectors
               window.__vulpisCollectPerf = function() {
                 try {
                   var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
                   var res = performance.getEntriesByType ? performance.getEntriesByType('resource') : [];
+                  var topRes = [];
+                  for (var i = 0; i < Math.min(res.length, 25); i++) {
+                    var r = res[i];
+                    topRes.push({
+                      name: String(r.name || '').slice(0, 180),
+                      initiatorType: String(r.initiatorType || 'other'),
+                      durationMs: Math.max(0, Math.round(r.duration || 0)),
+                      transferSize: Math.max(0, Math.round(r.transferSize || r.encodedBodySize || 0))
+                    });
+                  }
                   send('perf', {
                     dnsMs: nav ? Math.max(0, Math.round(nav.domainLookupEnd - nav.domainLookupStart)) : 0,
                     tcpMs: nav ? Math.max(0, Math.round(nav.connectEnd - nav.connectStart)) : 0,
@@ -322,7 +379,8 @@ object ExtensionScripts {
                     loadMs: nav ? Math.max(0, Math.round(nav.loadEventEnd - nav.startTime)) : 0,
                     resourceCount: res.length,
                     domNodes: document.getElementsByTagName('*').length,
-                    stack: window.__vulpisDetectedStack || []
+                    stack: window.__vulpisDetectedStack || [],
+                    resources: topRes
                   });
                 } catch(e) {}
               };
@@ -337,7 +395,97 @@ object ExtensionScripts {
                     scriptCount: document.querySelectorAll('script').length,
                     imageCount: document.querySelectorAll('img').length,
                     formCount: document.querySelectorAll('form').length,
-                    htmlPreview: html.slice(0, 12000)
+                    htmlPreview: html.slice(0, 14000)
+                  });
+                } catch(e) {}
+              };
+
+              window.__vulpisCollectSources = function() {
+                try {
+                  var html = document.documentElement ? document.documentElement.outerHTML.slice(0, 24000) : '';
+                  var cssParts = [];
+                  document.querySelectorAll('style').forEach(function(st, idx) {
+                    if (!st.getAttribute('data-vulpis-ext')) {
+                      cssParts.push('/* <style #' + (idx + 1) + '> */\n' + (st.textContent || '').trim());
+                    }
+                  });
+                  document.querySelectorAll('link[rel="stylesheet"]').forEach(function(lk) {
+                    cssParts.push('/* External stylesheet: ' + (lk.href || lk.getAttribute('href') || '') + ' */');
+                  });
+                  try {
+                    for (var s = 0; s < document.styleSheets.length; s++) {
+                      var sheet = document.styleSheets[s];
+                      if (sheet.href && sheet.cssRules) {
+                        var rulesText = [];
+                        for (var r = 0; r < Math.min(sheet.cssRules.length, 40); r++) {
+                          rulesText.push(sheet.cssRules[r].cssText);
+                        }
+                        if (rulesText.length) cssParts.push('/* Rules from ' + sheet.href + ' */\n' + rulesText.join('\n'));
+                      }
+                    }
+                  } catch(e) {}
+
+                  var jsParts = [];
+                  document.querySelectorAll('script').forEach(function(sc, idx) {
+                    if (sc.src) {
+                      jsParts.push('// External script #' + (idx + 1) + ': ' + sc.src);
+                    } else if (sc.textContent && sc.textContent.trim()) {
+                      jsParts.push('// Inline <script #' + (idx + 1) + '>\n' + sc.textContent.trim().slice(0, 3000));
+                    }
+                  });
+
+                  var jsonParts = [];
+                  document.querySelectorAll('script[type*="json"]').forEach(function(sc, idx) {
+                    if (sc.textContent && sc.textContent.trim()) {
+                      jsonParts.push(sc.textContent.trim());
+                    }
+                  });
+                  if (jsonParts.length === 0 && document.body) {
+                    var bodyTxt = (document.body.innerText || '').trim();
+                    if ((bodyTxt.startsWith('{') || bodyTxt.startsWith('[')) && bodyTxt.length < 24000) {
+                      jsonParts.push(bodyTxt);
+                    }
+                  }
+
+                  send('sources', {
+                    url: location.href,
+                    html: html,
+                    css: cssParts.join('\n\n').slice(0, 20000),
+                    javascript: jsParts.join('\n\n').slice(0, 20000),
+                    json: jsonParts.join('\n\n').slice(0, 20000)
+                  });
+                } catch(e) {}
+              };
+
+              window.__vulpisScanSecurity = function() {
+                try {
+                  var isHttps = location.protocol === 'https:';
+                  var mixed = [];
+                  if (isHttps) {
+                    var attrs = [
+                      ['img[src^="http://"]', 'src'],
+                      ['script[src^="http://"]', 'src'],
+                      ['link[href^="http://"]', 'href'],
+                      ['iframe[src^="http://"]', 'src'],
+                      ['audio[src^="http://"], video[src^="http://"]', 'src']
+                    ];
+                    attrs.forEach(function(pair) {
+                      document.querySelectorAll(pair[0]).forEach(function(el) {
+                        var u = el.getAttribute(pair[1]);
+                        if (u && mixed.indexOf(u) === -1 && mixed.length < 30) mixed.push(u);
+                      });
+                    });
+                  }
+                  var insecureForms = 0;
+                  document.querySelectorAll('form[action^="http://"]').forEach(function() { insecureForms++; });
+                  var metaCspEl = document.querySelector('meta[http-equiv="Content-Security-Policy" i]');
+                  var metaCsp = metaCspEl ? (metaCspEl.getAttribute('content') || '') : '';
+                  send('security_scan', {
+                    url: location.href,
+                    isHttps: isHttps,
+                    mixedContentUrls: mixed,
+                    insecureFormCount: insecureForms,
+                    metaCsp: metaCsp.slice(0, 1000)
                   });
                 } catch(e) {}
               };
@@ -366,7 +514,6 @@ object ExtensionScripts {
     fun buildExtensionInjectionScript(extensions: List<BrowserExtensionEntity>, pageUrl: String): String {
         val sb = StringBuilder()
         sb.append("(function() {\n")
-        // Remove previously injected styles for extensions that were turned off
         sb.append("document.querySelectorAll('style[data-vulpis-ext]').forEach(function(el){ el.remove(); });\n")
 
         extensions.filter { it.isEnabled && UrlUtils.matchesExtensionPattern(pageUrl, it.urlPattern) }
@@ -398,12 +545,15 @@ object ExtensionScripts {
         return sb.toString()
     }
 
+    private fun escapeJsSingleQuoted(raw: String): String =
+        raw.replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\r", "")
+            .replace("\n", "\\n")
+
     fun buildCssSelectorQueryScript(bridgeToken: String, selector: String): String {
         val safeToken = bridgeToken.replace("'", "")
-        val escapedSel = selector
-            .replace("\\", "\\\\")
-            .replace("'", "\\'")
-            .replace("\n", "")
+        val escapedSel = escapeJsSingleQuoted(selector)
         return """
             (function() {
               try {
@@ -433,6 +583,133 @@ object ExtensionScripts {
                   }));
                 }
               }
+            })();
+        """.trimIndent()
+    }
+
+    fun buildInspectElementScript(bridgeToken: String, selector: String): String {
+        val safeToken = bridgeToken.replace("'", "")
+        val escapedSel = escapeJsSingleQuoted(selector)
+        return """
+            (function() {
+              try {
+                var el = document.querySelector('$escapedSel');
+                if (!el) {
+                  window.VulpisDevBridge && window.VulpisDevBridge.onTelemetry('$safeToken', 'dom_inspect', JSON.stringify({
+                    selector: '$escapedSel', tagName: '', textPreview: '', attributes: [], computedStyles: [], statusMessage: 'لم يتم العثور على عنصر مطابق'
+                  }));
+                  return;
+                }
+                var attrs = [];
+                for (var i = 0; i < Math.min(el.attributes.length, 25); i++) {
+                  var a = el.attributes[i];
+                  attrs.push([a.name, (a.value || '').slice(0, 200)]);
+                }
+                var cs = window.getComputedStyle(el);
+                var props = ['display','position','width','height','color','background-color','font-family','font-size','font-weight','margin','padding','border-radius','z-index','opacity'];
+                var styles = props.map(function(p) { return [p, cs.getPropertyValue(p) || '']; });
+                window.VulpisDevBridge && window.VulpisDevBridge.onTelemetry('$safeToken', 'dom_inspect', JSON.stringify({
+                  selector: '$escapedSel',
+                  tagName: el.tagName.toLowerCase(),
+                  textPreview: (el.textContent || '').trim().slice(0, 300),
+                  attributes: attrs,
+                  computedStyles: styles,
+                  statusMessage: 'تم فحص العنصر بنجاح'
+                }));
+              } catch(e) {
+                window.VulpisDevBridge && window.VulpisDevBridge.onTelemetry('$safeToken', 'dom_inspect', JSON.stringify({
+                  selector: '$escapedSel', tagName: '', textPreview: '', attributes: [], computedStyles: [], statusMessage: 'خطأ: ' + e.message
+                }));
+              }
+            })();
+        """.trimIndent()
+    }
+
+    fun buildEditDomScript(
+        bridgeToken: String,
+        selector: String,
+        action: String,
+        property: String,
+        value: String
+    ): String {
+        val safeToken = bridgeToken.replace("'", "")
+        val escapedSel = escapeJsSingleQuoted(selector)
+        val escapedAction = escapeJsSingleQuoted(action)
+        val escapedProp = escapeJsSingleQuoted(property)
+        val escapedVal = escapeJsSingleQuoted(value)
+        return """
+            (function() {
+              try {
+                var el = document.querySelector('$escapedSel');
+                if (!el) {
+                  window.VulpisDevBridge && window.VulpisDevBridge.onTelemetry('$safeToken', 'dom_inspect', JSON.stringify({
+                    selector: '$escapedSel', tagName: '', textPreview: '', attributes: [], computedStyles: [], statusMessage: 'لا يوجد عنصر مطابق للتعديل'
+                  }));
+                  return;
+                }
+                var act = '$escapedAction';
+                if (act === 'setText') {
+                  el.textContent = '$escapedVal';
+                } else if (act === 'setAttr' && '$escapedProp') {
+                  el.setAttribute('$escapedProp', '$escapedVal');
+                } else if (act === 'removeAttr' && '$escapedProp') {
+                  el.removeAttribute('$escapedProp');
+                } else if (act === 'setStyle' && '$escapedProp') {
+                  el.style.setProperty('$escapedProp', '$escapedVal');
+                } else if (act === 'removeElement') {
+                  el.remove();
+                  window.VulpisDevBridge && window.VulpisDevBridge.onTelemetry('$safeToken', 'dom_inspect', JSON.stringify({
+                    selector: '$escapedSel', tagName: '', textPreview: '', attributes: [], computedStyles: [], statusMessage: 'تم إزالة العنصر محلياً من DOM'
+                  }));
+                  if (window.__vulpisCollectDom) window.__vulpisCollectDom();
+                  return;
+                }
+                if (window.__vulpisCollectDom) window.__vulpisCollectDom();
+                var attrs = [];
+                for (var i = 0; i < Math.min(el.attributes.length, 25); i++) {
+                  attrs.push([el.attributes[i].name, (el.attributes[i].value || '').slice(0, 200)]);
+                }
+                var cs = window.getComputedStyle(el);
+                var props = ['display','position','width','height','color','background-color','font-family','font-size','font-weight','margin','padding','border-radius','z-index','opacity'];
+                var styles = props.map(function(p) { return [p, cs.getPropertyValue(p) || '']; });
+                window.VulpisDevBridge && window.VulpisDevBridge.onTelemetry('$safeToken', 'dom_inspect', JSON.stringify({
+                  selector: '$escapedSel',
+                  tagName: el.tagName.toLowerCase(),
+                  textPreview: (el.textContent || '').trim().slice(0, 300),
+                  attributes: attrs,
+                  computedStyles: styles,
+                  statusMessage: 'تم تطبيق التعديل المحلي على DOM بنجاح'
+                }));
+              } catch(e) {
+                window.VulpisDevBridge && window.VulpisDevBridge.onTelemetry('$safeToken', 'dom_inspect', JSON.stringify({
+                  selector: '$escapedSel', tagName: '', textPreview: '', attributes: [], computedStyles: [], statusMessage: 'تعذر التعديل: ' + e.message
+                }));
+              }
+            })();
+        """.trimIndent()
+    }
+
+    fun buildDeleteStorageScript(storageType: String, key: String): String {
+        val escapedKey = escapeJsSingleQuoted(key)
+        val storeExpr = if (storageType == "session") "sessionStorage" else "localStorage"
+        return """
+            (function() {
+              try {
+                $storeExpr.removeItem('$escapedKey');
+                if (window.__vulpisCollectStorage) window.__vulpisCollectStorage();
+              } catch(e) {}
+            })();
+        """.trimIndent()
+    }
+
+    fun buildClearStorageScript(storageType: String): String {
+        val storeExpr = if (storageType == "session") "sessionStorage" else "localStorage"
+        return """
+            (function() {
+              try {
+                $storeExpr.clear();
+                if (window.__vulpisCollectStorage) window.__vulpisCollectStorage();
+              } catch(e) {}
             })();
         """.trimIndent()
     }

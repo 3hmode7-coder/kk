@@ -78,6 +78,44 @@ data class NetworkLogEntity(
     val probeError: String?
 )
 
+@Entity(
+    tableName = "downloads",
+    indices = [Index(value = ["createdAt"])]
+)
+data class DownloadEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val downloadManagerId: Long = -1L,
+    val fileName: String,
+    val url: String,
+    val mimeType: String = "",
+    val sizeBytes: Long = -1L,
+    val status: String = "COMPLETED",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "site_permissions")
+data class SitePermissionEntity(
+    @PrimaryKey val host: String,
+    val allowJavaScript: Boolean = true,
+    val allowCookies: Boolean = true,
+    val allowMedia: Boolean = false,
+    val allowLocation: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "saved_sessions",
+    indices = [Index(value = ["savedAt"])]
+)
+data class SavedSessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val tabCount: Int,
+    val tabsJson: String,
+    val activeIndex: Int = 0,
+    val savedAt: Long = System.currentTimeMillis()
+)
+
 fun NetworkLogEntity.toDomain(): NetworkRequestLog = NetworkRequestLog(
     id = id,
     tabId = tabId,

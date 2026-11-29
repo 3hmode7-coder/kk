@@ -12,9 +12,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BrowserExtensionEntity::class,
         BookmarkEntity::class,
         HistoryEntity::class,
-        NetworkLogEntity::class
+        NetworkLogEntity::class,
+        DownloadEntity::class,
+        SitePermissionEntity::class,
+        SavedSessionEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class VulpisDatabase : RoomDatabase() {
@@ -22,6 +25,9 @@ abstract class VulpisDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun historyDao(): HistoryDao
     abstract fun networkLogDao(): NetworkLogDao
+    abstract fun downloadDao(): DownloadDao
+    abstract fun sitePermissionDao(): SitePermissionDao
+    abstract fun savedSessionDao(): SavedSessionDao
 
     companion object {
         @Volatile
@@ -68,6 +74,54 @@ abstract class VulpisDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `downloads` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `downloadManagerId` INTEGER NOT NULL,
+                        `fileName` TEXT NOT NULL,
+                        `url` TEXT NOT NULL,
+                        `mimeType` TEXT NOT NULL,
+                        `sizeBytes` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_downloads_createdAt` ON `downloads` (`createdAt`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `site_permissions` (
+                        `host` TEXT NOT NULL,
+                        `allowJavaScript` INTEGER NOT NULL,
+                        `allowCookies` INTEGER NOT NULL,
+                        `allowMedia` INTEGER NOT NULL,
+                        `allowLocation` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`host`)
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `saved_sessions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `tabCount` INTEGER NOT NULL,
+                        `tabsJson` TEXT NOT NULL,
+                        `activeIndex` INTEGER NOT NULL,
+                        `savedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_saved_sessions_savedAt` ON `saved_sessions` (`savedAt`)")
+            }
+        }
+
         fun getInstance(context: Context): VulpisDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -75,7 +129,7 @@ abstract class VulpisDatabase : RoomDatabase() {
                     VulpisDatabase::class.java,
                     "vulpis_dev_browser.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

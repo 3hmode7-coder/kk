@@ -216,7 +216,8 @@ class NetworkTrafficInterceptor(
             val buffer = Buffer()
             body.writeTo(buffer)
             val bytesToRead = minOf(buffer.size, MAX_BODY_PREVIEW_BYTES)
-            buffer.readString(bytesToRead, StandardCharsets.UTF_8)
+            val raw = buffer.readString(bytesToRead, StandardCharsets.UTF_8)
+            if (redactSensitiveHeaders()) UrlUtils.redactSensitiveBodyText(raw) else raw
         }.getOrDefault("")
     }
 

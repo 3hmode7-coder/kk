@@ -2,27 +2,27 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// iOS Liquid Crystal & Obsidian Glass Palette
-val SlateAbyss = Color(0xFF070A12)
-val SlateSurface = Color(0xFF111625)
-val SlateSurfaceVariant = Color(0xFF192136)
-val SlateElevated = Color(0xFF212B45)
-val SlateOutline = Color(0xFF334162)
+// Obsidian Black Liquid Glass Palette
+val SlateAbyss = Color(0xFF000000)
+val SlateSurface = Color(0xFF0A0A0D)
+val SlateSurfaceVariant = Color(0xFF131317)
+val SlateElevated = Color(0xFF1B1B21)
+val SlateOutline = Color(0xFF2D2D35)
 
-// Luminous iOS-inspired vibrant semantic accents
+// Refined semantic accents over Obsidian Black Glass
 val EmberOrange = Color(0xFFFF6B3D)
 val EmberOrangeDark = Color(0xFFE05224)
-val EmberOrangeContainer = Color(0xFF3D1D14)
+val EmberOrangeContainer = Color(0xFF2A140E)
 
 val DevCyan = Color(0xFF38BDF8)
 val DevCyanDeep = Color(0xFF0A84FF)
-val DevCyanContainer = Color(0xFF0B2A42)
+val DevCyanContainer = Color(0xFF0D1E2B)
 
 val PrivateViolet = Color(0xFFBF5AF2)
-val PrivateVioletContainer = Color(0xFF2F1746)
+val PrivateVioletContainer = Color(0xFF221233)
 
-val TextPrimaryDark = Color(0xFFF8FAFC)
-val TextSecondaryDark = Color(0xFFA3B3CC)
+val TextPrimaryDark = Color(0xFFFAFAFC)
+val TextSecondaryDark = Color(0xFF9A9AA6)
 
 // Daylight Frosted Pearl Light Palette (iPhone iOS Light Glass)
 val LightCanvas = Color(0xFFEEF3FA)

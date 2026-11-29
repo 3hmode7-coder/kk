@@ -3,14 +3,9 @@ package com.example.ui
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,7 +32,6 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,10 +72,12 @@ import com.example.engine.BrowserTab
 import com.example.engine.DevToolsDockState
 import com.example.engine.FindInPageState
 import com.example.engine.HOME_URL
+import com.example.engine.UrlUtils
 import com.example.ui.components.ApiComposerSheet
-import com.example.ui.components.BrowserSideRail
+import com.example.ui.components.BrowserManagerSheet
 import com.example.ui.components.DevToolsPanel
 import com.example.ui.components.ExtensionsSheet
+import com.example.ui.components.FloatingToolsOverlay
 import com.example.ui.components.LibrarySheet
 import com.example.ui.components.NetworkDetailSheet
 import com.example.ui.components.SettingsSheet
@@ -109,6 +105,9 @@ fun BrowserScreen(
     val extensions by viewModel.extensions.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val sitePermissions by viewModel.sitePermissions.collectAsStateWithLifecycle()
+    val savedSessions by viewModel.savedSessions.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
     val dockState by viewModel.devToolsDockState.collectAsStateWithLifecycle()
@@ -127,16 +126,18 @@ fun BrowserScreen(
 
     val allConsoleLogs by viewModel.consoleLogs.collectAsStateWithLifecycle()
     val domByTab by viewModel.domByTab.collectAsStateWithLifecycle()
+    val sourceByTab by viewModel.sourceByTab.collectAsStateWithLifecycle()
     val storageByTab by viewModel.storageByTab.collectAsStateWithLifecycle()
     val perfByTab by viewModel.performanceByTab.collectAsStateWithLifecycle()
+    val securityByTab by viewModel.securityByTab.collectAsStateWithLifecycle()
+    val isAuditingSecurity by viewModel.isAuditingSecurity.collectAsStateWithLifecycle()
     val findInPageState by viewModel.findInPageState.collectAsStateWithLifecycle()
     val apiComposerDraft by viewModel.apiComposerDraft.collectAsStateWithLifecycle()
     val apiComposerResult by viewModel.apiComposerResult.collectAsStateWithLifecycle()
     val isExecutingApiRequest by viewModel.isExecutingApiRequest.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
-    var isSidebarVisible by remember { mutableStateOf(true) }
-    var isSidebarExpanded by remember { mutableStateOf(false) }
+    var isFloatingMenuOpen by remember { mutableStateOf(false) }
 
     fun shareActiveTabUrl() {
         if (activeTab.isHome) return
@@ -167,10 +168,10 @@ fun BrowserScreen(
         }
     }
 
-    // Predictive & intuitive back navigation across find bar, sidebar, overlays, DevTools, and WebView history
+    // Predictive & intuitive back navigation across find bar, floating menu, overlays, DevTools, and WebView history
     BackHandler(
         enabled = findInPageState.isOpen ||
-            isSidebarExpanded ||
+            isFloatingMenuOpen ||
             activeOverlay != ActiveOverlay.NONE ||
             selectedRequestId != null ||
             dockState != DevToolsDockState.CLOSED ||
@@ -180,7 +181,7 @@ fun BrowserScreen(
             selectedRequestId != null -> viewModel.selectNetworkRequest(null)
             activeOverlay != ActiveOverlay.NONE -> viewModel.setOverlay(ActiveOverlay.NONE)
             findInPageState.isOpen -> viewModel.closeFindInPage()
-            isSidebarExpanded -> isSidebarExpanded = false
+            isFloatingMenuOpen -> isFloatingMenuOpen = false
             dockState != DevToolsDockState.CLOSED -> viewModel.closeDevTools()
             else -> viewModel.goBack()
         }
@@ -205,14 +206,6 @@ fun BrowserScreen(
             topBar = {
                 CrystalTopAddressBar(
                     activeTab = activeTab,
-                    isSidebarVisible = isSidebarVisible,
-                    onToggleSidebarVisibility = {
-                        if (isSidebarVisible && isSidebarExpanded) {
-                            isSidebarExpanded = false
-                        } else {
-                            isSidebarVisible = !isSidebarVisible
-                        }
-                    },
                     onNavigate = viewModel::navigateActiveTab,
                     onReloadOrStop = viewModel::reloadOrStop
                 )
@@ -223,51 +216,15 @@ fun BrowserScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                val isWideScreen = maxWidth >= 700.dp
+                val viewportWidth = maxWidth
+                val viewportHeight = maxHeight
 
-                Row(modifier = Modifier.fillMaxSize()) {
-                    // Docked compact frosted side rail (always beside content when visible & collapsed, or on tablets)
-                    AnimatedVisibility(
-                        visible = isSidebarVisible && (isWideScreen || !isSidebarExpanded),
-                        enter = fadeIn() + slideInHorizontally(initialOffsetX = { -it / 2 }),
-                        exit = fadeOut() + slideOutHorizontally(targetOffsetX = { -it / 2 })
-                    ) {
-                        BrowserSideRail(
-                            activeTab = activeTab,
-                            tabCount = tabs.size,
-                            isBookmarked = isBookmarked,
-                            devToolsOpen = dockState != DevToolsDockState.CLOSED,
-                            capturedRequestsCount = visibleNetworkLogs.size,
-                            activeExtensionsCount = activeExtensionsCount,
-                            expanded = if (isWideScreen) isSidebarExpanded else false,
-                            onToggleExpanded = { isSidebarExpanded = !isSidebarExpanded },
-                            onBack = viewModel::goBack,
-                            onForward = viewModel::goForward,
-                            onHome = { viewModel.navigateActiveTab(HOME_URL) },
-                            onReloadOrStop = viewModel::reloadOrStop,
-                            onToggleDevTools = viewModel::toggleDevTools,
-                            onOpenNetworkLogs = { viewModel.setOverlay(ActiveOverlay.NETWORK_LOGS_SCREEN) },
-                            onOpenApiComposer = { viewModel.openApiComposer() },
-                            onOpenExtensions = { viewModel.setOverlay(ActiveOverlay.EXTENSIONS) },
-                            onOpenTabs = { viewModel.setOverlay(ActiveOverlay.TABS) },
-                            onNewTab = { viewModel.createNewTab(isPrivate = false) },
-                            onOpenFindInPage = viewModel::openFindInPage,
-                            onShareCurrentUrl = ::shareActiveTabUrl,
-                            onAdjustZoom = viewModel::adjustTextZoom,
-                            onToggleBookmark = viewModel::toggleCurrentPageBookmark,
-                            onToggleDesktop = viewModel::toggleDesktopModeForActiveTab,
-                            onOpenLibrary = { viewModel.setOverlay(ActiveOverlay.LIBRARY) },
-                            onOpenSettings = { viewModel.setOverlay(ActiveOverlay.SETTINGS) }
-                        )
-                    }
-
-                    // Main Browser + Find in Page + DevTools split canvas
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .navigationBarsPadding()
-                    ) {
+                // Full-width Browser + Find in Page + DevTools split canvas
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                ) {
                         AnimatedVisibility(visible = findInPageState.isOpen && !activeTab.isHome) {
                             CrystalFindInPageBar(
                                 state = findInPageState,
@@ -302,13 +259,6 @@ fun BrowserScreen(
                             if (activeTab.isHome) {
                                 StartPage(
                                     isPrivateTab = activeTab.isPrivate,
-                                    activeExtensionsCount = activeExtensionsCount,
-                                    totalCapturedRequests = allNetworkLogs.size,
-                                    bookmarks = bookmarks,
-                                    onNavigate = viewModel::navigateActiveTab,
-                                    onOpenDevTools = viewModel::toggleDevTools,
-                                    onOpenExtensions = { viewModel.setOverlay(ActiveOverlay.EXTENSIONS) },
-                                    onOpenNetworkLogsScreen = { viewModel.setOverlay(ActiveOverlay.NETWORK_LOGS_SCREEN) },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -327,8 +277,11 @@ fun BrowserScreen(
                                 totalStoredLogsCount = allNetworkLogs.size,
                                 consoleLogs = tabConsoleLogs,
                                 domSummary = domByTab[activeTab.id],
+                                sourceBundle = sourceByTab[activeTab.id],
                                 storageSnapshot = storageByTab[activeTab.id],
                                 performanceSnapshot = perfByTab[activeTab.id],
+                                securityAudit = securityByTab[activeTab.id],
+                                isAuditingSecurity = isAuditingSecurity,
                                 extensions = extensions,
                                 onSelectTab = viewModel::selectDevToolsTab,
                                 onCycleHeight = viewModel::cycleDevToolsHeight,
@@ -346,6 +299,11 @@ fun BrowserScreen(
                                 onClearConsole = viewModel::clearConsoleLogs,
                                 onRefreshSnapshots = viewModel::refreshDevToolsSnapshotsForActiveTab,
                                 onRunCssQuery = viewModel::runCssSelectorQuery,
+                                onInspectElement = viewModel::inspectDomElement,
+                                onEditDomLocally = viewModel::editDomLocally,
+                                onDeleteStorageItem = viewModel::deleteStorageItem,
+                                onClearWebStorage = viewModel::clearWebStorage,
+                                onRunSecurityAudit = viewModel::auditActivePageSecurity,
                                 onToggleExtension = viewModel::toggleExtension,
                                 onCopyMessage = viewModel::emitSnackbar,
                                 modifier = Modifier
@@ -353,94 +311,41 @@ fun BrowserScreen(
                                     .weight(1f - webWeight)
                             )
                         }
-                    }
                 }
 
-                // On phones: Expanded sidebar floats as an iOS frosted overlay drawer with translucent scrim
-                if (!isWideScreen && isSidebarVisible && isSidebarExpanded) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.36f))
-                            .clickable { isSidebarExpanded = false }
-                    )
-                    BrowserSideRail(
-                        activeTab = activeTab,
-                        tabCount = tabs.size,
-                        isBookmarked = isBookmarked,
-                        devToolsOpen = dockState != DevToolsDockState.CLOSED,
-                        capturedRequestsCount = visibleNetworkLogs.size,
-                        activeExtensionsCount = activeExtensionsCount,
-                        expanded = true,
-                        onToggleExpanded = { isSidebarExpanded = false },
-                        onBack = {
-                            viewModel.goBack()
-                            isSidebarExpanded = false
-                        },
-                        onForward = {
-                            viewModel.goForward()
-                            isSidebarExpanded = false
-                        },
-                        onHome = {
-                            viewModel.navigateActiveTab(HOME_URL)
-                            isSidebarExpanded = false
-                        },
-                        onReloadOrStop = {
-                            viewModel.reloadOrStop()
-                            isSidebarExpanded = false
-                        },
-                        onToggleDevTools = {
-                            viewModel.toggleDevTools()
-                            isSidebarExpanded = false
-                        },
-                        onOpenNetworkLogs = {
-                            viewModel.setOverlay(ActiveOverlay.NETWORK_LOGS_SCREEN)
-                            isSidebarExpanded = false
-                        },
-                        onOpenApiComposer = {
-                            viewModel.openApiComposer()
-                            isSidebarExpanded = false
-                        },
-                        onOpenExtensions = {
-                            viewModel.setOverlay(ActiveOverlay.EXTENSIONS)
-                            isSidebarExpanded = false
-                        },
-                        onOpenTabs = {
-                            viewModel.setOverlay(ActiveOverlay.TABS)
-                            isSidebarExpanded = false
-                        },
-                        onNewTab = {
-                            viewModel.createNewTab(isPrivate = false)
-                            isSidebarExpanded = false
-                        },
-                        onOpenFindInPage = {
-                            viewModel.openFindInPage()
-                            isSidebarExpanded = false
-                        },
-                        onShareCurrentUrl = {
-                            shareActiveTabUrl()
-                            isSidebarExpanded = false
-                        },
-                        onAdjustZoom = viewModel::adjustTextZoom,
-                        onToggleBookmark = {
-                            viewModel.toggleCurrentPageBookmark()
-                            isSidebarExpanded = false
-                        },
-                        onToggleDesktop = {
-                            viewModel.toggleDesktopModeForActiveTab()
-                            isSidebarExpanded = false
-                        },
-                        onOpenLibrary = {
-                            viewModel.setOverlay(ActiveOverlay.LIBRARY)
-                            isSidebarExpanded = false
-                        },
-                        onOpenSettings = {
-                            viewModel.setOverlay(ActiveOverlay.SETTINGS)
-                            isSidebarExpanded = false
-                        },
-                        modifier = Modifier.align(Alignment.CenterStart)
-                    )
-                }
+                // Floating draggable Liquid Glass orb + expandable action hub
+                FloatingToolsOverlay(
+                    maxWidth = viewportWidth,
+                    maxHeight = viewportHeight,
+                    isOpen = isFloatingMenuOpen,
+                    onToggleOpen = { isFloatingMenuOpen = !isFloatingMenuOpen },
+                    onDismiss = { isFloatingMenuOpen = false },
+                    activeTab = activeTab,
+                    tabCount = tabs.size,
+                    isBookmarked = isBookmarked,
+                    devToolsOpen = dockState != DevToolsDockState.CLOSED,
+                    capturedRequestsCount = visibleNetworkLogs.size,
+                    activeExtensionsCount = activeExtensionsCount,
+                    downloadsCount = downloads.size,
+                    onBack = viewModel::goBack,
+                    onForward = viewModel::goForward,
+                    onHome = { viewModel.navigateActiveTab(HOME_URL) },
+                    onReloadOrStop = viewModel::reloadOrStop,
+                    onToggleDevTools = viewModel::toggleDevTools,
+                    onOpenNetworkLogs = { viewModel.setOverlay(ActiveOverlay.NETWORK_LOGS_SCREEN) },
+                    onOpenApiComposer = { viewModel.openApiComposer() },
+                    onOpenExtensions = { viewModel.setOverlay(ActiveOverlay.EXTENSIONS) },
+                    onOpenBrowserManager = { viewModel.setOverlay(ActiveOverlay.BROWSER_MANAGER) },
+                    onOpenTabs = { viewModel.setOverlay(ActiveOverlay.TABS) },
+                    onNewTab = { viewModel.createNewTab(isPrivate = false) },
+                    onOpenFindInPage = viewModel::openFindInPage,
+                    onShareCurrentUrl = ::shareActiveTabUrl,
+                    onAdjustZoom = viewModel::adjustTextZoom,
+                    onToggleBookmark = viewModel::toggleCurrentPageBookmark,
+                    onToggleDesktop = viewModel::toggleDesktopModeForActiveTab,
+                    onOpenLibrary = { viewModel.setOverlay(ActiveOverlay.LIBRARY) },
+                    onOpenSettings = { viewModel.setOverlay(ActiveOverlay.SETTINGS) }
+                )
             }
         }
 
@@ -457,9 +362,13 @@ fun BrowserScreen(
             ActiveOverlay.TABS -> TabsSwitcherSheet(
                 tabs = tabs,
                 activeTabId = activeTab.id,
+                savedSessions = savedSessions,
                 onSelectTab = viewModel::selectTab,
                 onCloseTab = viewModel::closeTab,
                 onNewTab = { isPriv -> viewModel.createNewTab(isPrivate = isPriv) },
+                onSaveSession = { viewModel.saveCurrentSession() },
+                onRestoreSession = viewModel::restoreSession,
+                onDeleteSession = viewModel::deleteSavedSession,
                 onDismiss = { viewModel.setOverlay(ActiveOverlay.NONE) }
             )
 
@@ -500,8 +409,23 @@ fun BrowserScreen(
                 draft = apiComposerDraft,
                 result = apiComposerResult,
                 isExecuting = isExecutingApiRequest,
+                isHardwareKeystoreReady = viewModel.isHardwareKeystoreReady,
                 onDraftChange = viewModel::updateApiComposerDraft,
+                onSaveAuthKeystore = viewModel::saveApiAuthToKeystore,
+                onClearAuthKeystore = viewModel::clearApiAuthFromKeystore,
                 onSendRequest = viewModel::sendComposedApiRequest,
+                onCopyMessage = viewModel::emitSnackbar,
+                onDismiss = { viewModel.setOverlay(ActiveOverlay.NONE) }
+            )
+
+            ActiveOverlay.BROWSER_MANAGER -> BrowserManagerSheet(
+                currentHost = if (activeTab.isHome) "" else UrlUtils.extractHost(activeTab.url),
+                downloads = downloads,
+                sitePermissions = sitePermissions,
+                onDeleteDownload = viewModel::deleteDownload,
+                onClearDownloads = viewModel::clearDownloads,
+                onUpsertSitePermission = viewModel::upsertSitePermission,
+                onDeleteSitePermission = viewModel::deleteSitePermission,
                 onCopyMessage = viewModel::emitSnackbar,
                 onDismiss = { viewModel.setOverlay(ActiveOverlay.NONE) }
             )
@@ -593,8 +517,6 @@ private fun CrystalFindInPageBar(
 @Composable
 private fun CrystalTopAddressBar(
     activeTab: BrowserTab,
-    isSidebarVisible: Boolean,
-    onToggleSidebarVisibility: () -> Unit,
     onNavigate: (String) -> Unit,
     onReloadOrStop: () -> Unit
 ) {
@@ -611,7 +533,7 @@ private fun CrystalTopAddressBar(
     ) {
         GlassSurface(
             shape = RoundedCornerShape(26.dp),
-            accentColor = if (activeTab.isPrivate) PrivateViolet else DevCyan,
+            accentColor = if (activeTab.isPrivate) PrivateViolet else null,
             elevated = true,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -622,39 +544,20 @@ private fun CrystalTopAddressBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Sidebar visibility crystal button
-                IconButton(
-                    onClick = onToggleSidebarVisibility,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            if (isSidebarVisible) DevCyan.copy(alpha = 0.16f) else Color.Transparent
-                        )
-                        .testTag("toolbar_sidebar_toggle_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ViewSidebar,
-                        contentDescription = stringResource(R.string.cd_sidebar_visibility),
-                        tint = if (isSidebarVisible) DevCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                // Minimalist iPhone Safari-style crystal omnibox capsule
+                // Minimalist Obsidian Black Glass omnibox capsule
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.42f))
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.52f))
                         .border(
                             width = 1.dp,
                             brush = Brush.linearGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.28f),
-                                    if (activeTab.isPrivate) PrivateViolet.copy(alpha = 0.45f)
-                                    else DevCyan.copy(alpha = 0.26f)
+                                    Color.White.copy(alpha = 0.22f),
+                                    if (activeTab.isPrivate) PrivateViolet.copy(alpha = 0.42f)
+                                    else Color.White.copy(alpha = 0.08f)
                                 )
                             ),
                             shape = RoundedCornerShape(18.dp)

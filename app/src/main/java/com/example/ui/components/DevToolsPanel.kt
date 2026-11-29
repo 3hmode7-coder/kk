@@ -105,6 +105,16 @@ import com.example.ui.theme.Status5xx
 import com.example.ui.theme.StatusBlocked
 import com.example.ui.theme.StatusPending
 
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ManageSearch
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
+import com.example.engine.SecurityAuditSnapshot
+import com.example.engine.SourceBundleSnapshot
+import com.example.ui.theme.PrivateViolet
+
 @Composable
 fun DevToolsPanel(
     activeTab: BrowserTab,
@@ -118,8 +128,11 @@ fun DevToolsPanel(
     totalStoredLogsCount: Int,
     consoleLogs: List<ConsoleLogEntry>,
     domSummary: DomSummary?,
+    sourceBundle: SourceBundleSnapshot?,
     storageSnapshot: StorageSnapshot?,
     performanceSnapshot: PerformanceSnapshot?,
+    securityAudit: SecurityAuditSnapshot?,
+    isAuditingSecurity: Boolean,
     extensions: List<BrowserExtensionEntity>,
     onSelectTab: (DevToolsTab) -> Unit,
     onCycleHeight: () -> Unit,
@@ -137,6 +150,11 @@ fun DevToolsPanel(
     onClearConsole: () -> Unit,
     onRefreshSnapshots: () -> Unit,
     onRunCssQuery: (String) -> Unit,
+    onInspectElement: (String) -> Unit,
+    onEditDomLocally: (selector: String, action: String, property: String, value: String) -> Unit,
+    onDeleteStorageItem: (storageType: String, key: String) -> Unit,
+    onClearWebStorage: (storageType: String) -> Unit,
+    onRunSecurityAudit: () -> Unit,
     onToggleExtension: (String, Boolean) -> Unit,
     onCopyMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -303,13 +321,23 @@ fun DevToolsPanel(
                         domSummary = domSummary,
                         onRefresh = onRefreshSnapshots,
                         onRunCssQuery = onRunCssQuery,
+                        onInspectElement = onInspectElement,
+                        onEditDomLocally = onEditDomLocally,
                         onCopyHtml = onCopyMessage
                     )
 
-                    DevToolsTab.STORAGE -> StorageAndSecurityTab(
+                    DevToolsTab.SOURCE -> SourceViewerTab(
+                        activeTab = activeTab,
+                        sourceBundle = sourceBundle,
+                        onRefresh = onRefreshSnapshots,
+                        onCopyMessage = onCopyMessage
+                    )
+
+                    DevToolsTab.STORAGE -> StorageTab(
                         activeTab = activeTab,
                         storage = storageSnapshot,
-                        onRefresh = onRefreshSnapshots,
+                        onDeleteStorageItem = onDeleteStorageItem,
+                        onClearWebStorage = onClearWebStorage,
                         onCopyMessage = onCopyMessage
                     )
 
@@ -318,6 +346,14 @@ fun DevToolsPanel(
                         extensions = extensions,
                         onToggleExtension = onToggleExtension,
                         onRefresh = onRefreshSnapshots
+                    )
+
+                    DevToolsTab.SECURITY -> SecurityAnalyzerTab(
+                        activeTab = activeTab,
+                        audit = securityAudit,
+                        isAuditing = isAuditingSecurity,
+                        onRunAudit = onRunSecurityAudit,
+                        onCopyMessage = onCopyMessage
                     )
                 }
             }
@@ -703,6 +739,7 @@ private fun ConsoleTab(
 ) {
     var commandInput by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -710,7 +747,7 @@ private fun ConsoleTab(
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 OutlinedTextField(
@@ -738,28 +775,45 @@ private fun ConsoleTab(
                         commandInput = ""
                     }
                 },
-                modifier = Modifier.testTag("console_run_btn")
+                modifier = Modifier.size(40.dp).testTag("console_run_btn")
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = "تنفيذ كود JavaScript", tint = DevCyan)
             }
             IconButton(
                 onClick = {
-                    val allText = logs.joinToString("\n") { "[${it.severity}] ${it.message}" }
+                    val allText = UrlUtils.formatConsoleLogsAsText(logs)
                     if (allText.isNotBlank()) {
                         clipboard.setText(AnnotatedString(allText))
-                        onCopyMessage("تم نسخ سجل الطرفية بالكامل")
+                        onCopyMessage("تم نسخ سجل الطرفية مع Stack Traces")
                     }
                 },
                 enabled = logs.isNotEmpty(),
-                modifier = Modifier.testTag("console_copy_all_btn")
+                modifier = Modifier.size(40.dp).testTag("console_copy_all_btn")
             ) {
-                Icon(Icons.Default.ContentCopy, contentDescription = "نسخ سجل الطرفية", tint = DevCyan)
+                Icon(Icons.Default.ContentCopy, contentDescription = "نسخ سجل الطرفية", tint = DevCyan, modifier = Modifier.size(18.dp))
+            }
+            IconButton(
+                onClick = {
+                    val allText = UrlUtils.formatConsoleLogsAsText(logs)
+                    if (allText.isNotBlank()) {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Vulpis Dev Console Logs (${logs.size})")
+                            putExtra(Intent.EXTRA_TEXT, allText)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "حفظ ومشاركة سجلات الطرفية"))
+                    }
+                },
+                enabled = logs.isNotEmpty(),
+                modifier = Modifier.size(40.dp).testTag("console_export_btn")
+            ) {
+                Icon(Icons.Default.Share, contentDescription = "حفظ ومشاركة سجلات الطرفية", tint = Status2xx, modifier = Modifier.size(18.dp))
             }
             IconButton(
                 onClick = onClear,
-                modifier = Modifier.testTag("console_clear_btn")
+                modifier = Modifier.size(40.dp).testTag("console_clear_btn")
             ) {
-                Icon(Icons.Default.DeleteSweep, contentDescription = "مسح الطرفية")
+                Icon(Icons.Default.DeleteSweep, contentDescription = "مسح الطرفية", modifier = Modifier.size(18.dp))
             }
         }
 
@@ -769,7 +823,7 @@ private fun ConsoleTab(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "سجل الطرفية فارغ. جرّب تنفيذ document.title أو document.links.length لفحص الصفحة مباشرة.",
+                    text = "سجل الطرفية فارغ. جرّب تنفيذ document.title أو document.links.length — يتم التقاط الأخطاء و Stack Traces تلقائياً.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -806,12 +860,12 @@ private fun ConsoleTab(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(text = prefix, style = MonoCodeStyle, color = color)
                                 SelectionContainer(modifier = Modifier.weight(1f)) {
-                                    Column {
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(text = entry.message, style = MonoCodeStyle, color = color)
                                         if (entry.source.isNotBlank()) {
                                             Text(
@@ -820,11 +874,29 @@ private fun ConsoleTab(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
+                                        if (entry.stackTrace.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.background.copy(alpha = 0.55f)
+                                            ) {
+                                                Text(
+                                                    text = entry.stackTrace,
+                                                    style = MonoSmallStyle,
+                                                    color = ConsoleError.copy(alpha = 0.9f),
+                                                    modifier = Modifier.padding(6.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 IconButton(
                                     onClick = {
-                                        clipboard.setText(AnnotatedString(entry.message))
+                                        val txt = if (entry.stackTrace.isNotBlank()) {
+                                            "${entry.message}\n${entry.stackTrace}"
+                                        } else {
+                                            entry.message
+                                        }
+                                        clipboard.setText(AnnotatedString(txt))
                                         onCopyMessage("تم نسخ سطر الطرفية")
                                     },
                                     modifier = Modifier.size(32.dp)
@@ -851,9 +923,14 @@ private fun ElementsTab(
     domSummary: DomSummary?,
     onRefresh: () -> Unit,
     onRunCssQuery: (String) -> Unit,
+    onInspectElement: (String) -> Unit,
+    onEditDomLocally: (selector: String, action: String, property: String, value: String) -> Unit,
     onCopyHtml: (String) -> Unit
 ) {
-    var selectorInput by remember { mutableStateOf("a, h1, meta") }
+    var selectorInput by remember { mutableStateOf("h1") }
+    var editAction by remember { mutableStateOf("setText") }
+    var editProperty by remember { mutableStateOf("color") }
+    var editValue by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
 
     Column(
@@ -865,24 +942,24 @@ private fun ElementsTab(
     ) {
         if (activeTab.isHome) {
             Text(
-                text = "افتح أي صفحة ويب لفحص عناصر DOM وتجربة محددات CSS ومصدر HTML المباشر.",
+                text = "افتح أي صفحة ويب لفحص عناصر DOM والخصائص والـ CSS المحسوب وتعديل العناصر محلياً.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             return
         }
 
-        // Live CSS Selector Query Runner
+        // Live CSS Selector Query + Inspect Element
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 OutlinedTextField(
                     value = selectorInput,
                     onValueChange = { selectorInput = it },
-                    label = { Text("CSS Selector (querySelectorAll)") },
+                    label = { Text("CSS Selector (e.g. h1, .header, #main)") },
                     singleLine = true,
                     textStyle = MonoCodeStyle,
                     modifier = Modifier
@@ -892,9 +969,139 @@ private fun ElementsTab(
             }
             IconButton(
                 onClick = { onRunCssQuery(selectorInput) },
-                modifier = Modifier.testTag("elements_run_selector_btn")
+                modifier = Modifier.size(42.dp).testTag("elements_run_selector_btn")
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = "فحص المحدد", tint = DevCyan)
+                Icon(Icons.Default.PlayArrow, contentDescription = "بحث querySelectorAll", tint = DevCyan)
+            }
+            IconButton(
+                onClick = { onInspectElement(selectorInput) },
+                modifier = Modifier.size(42.dp).testTag("elements_inspect_css_btn")
+            ) {
+                Icon(Icons.Default.ManageSearch, contentDescription = "فحص الخصائص و CSS المحسوب", tint = PrivateViolet)
+            }
+        }
+
+        // Inspected Element Attributes & Computed CSS Card
+        val inspected = domSummary?.inspectedElement
+        if (inspected != null) {
+            GlassSurface(
+                shape = RoundedCornerShape(16.dp),
+                accentColor = PrivateViolet,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (inspected.tagName.isNotBlank()) {
+                            "العنصر: <${inspected.tagName}> (${inspected.selector})"
+                        } else {
+                            inspected.statusMessage
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = DevCyan
+                    )
+                    if (inspected.statusMessage.isNotBlank() && inspected.tagName.isNotBlank()) {
+                        Text(
+                            text = inspected.statusMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Status2xx
+                        )
+                    }
+                    if (inspected.attributes.isNotEmpty()) {
+                        Text("الخصائص (Attributes)", style = MaterialTheme.typography.labelLarge, color = EmberOrange)
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                inspected.attributes.forEach { (k, v) ->
+                                    Text("$k=\"$v\"", style = MonoSmallStyle, color = MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                        }
+                    }
+                    if (inspected.computedStyles.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                        Text("أنماط CSS المحسوبة (Computed Styles)", style = MaterialTheme.typography.labelLarge, color = PrivateViolet)
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                inspected.computedStyles.forEach { (prop, valText) ->
+                                    Text("$prop: $valText;", style = MonoSmallStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Live Local DOM Editor
+        GlassSurface(
+            shape = RoundedCornerShape(16.dp),
+            accentColor = EmberOrange,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, tint = EmberOrange, modifier = Modifier.size(16.dp))
+                    Text("تعديل DOM محلياً (للعنصر المطابق للمحدد)", style = MaterialTheme.typography.titleSmall, color = EmberOrange)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val actions = listOf(
+                        "setText" to "تعديل النص",
+                        "setStyle" to "تعديل CSS",
+                        "setAttr" to "تعيين خاصية",
+                        "removeElement" to "حذف العنصر"
+                    )
+                    actions.forEach { (key, label) ->
+                        FilterChip(
+                            selected = editAction == key,
+                            onClick = { editAction = key },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+                        )
+                    }
+                }
+
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    if (editAction == "setStyle" || editAction == "setAttr") {
+                        OutlinedTextField(
+                            value = editProperty,
+                            onValueChange = { editProperty = it },
+                            label = { Text(if (editAction == "setStyle") "CSS Property (e.g. color, background)" else "Attribute (e.g. class, href)") },
+                            singleLine = true,
+                            textStyle = MonoSmallStyle,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (editAction != "removeElement") {
+                        OutlinedTextField(
+                            value = editValue,
+                            onValueChange = { editValue = it },
+                            label = { Text(if (editAction == "setText") "New Text Content" else "Value") },
+                            singleLine = true,
+                            textStyle = MonoSmallStyle,
+                            modifier = Modifier.fillMaxWidth().testTag("dom_edit_value_input")
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = { onEditDomLocally(selectorInput, editAction, editProperty, editValue) },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmberOrange, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("dom_apply_local_edit_btn")
+                ) {
+                    Text("تطبيق التعديل المحلي على الصفحة")
+                }
             }
         }
 
@@ -938,7 +1145,7 @@ private fun ElementsTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "مصدر HTML الحي",
+                    text = "مقتطف HTML الحي",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -980,10 +1187,11 @@ private fun ElementsTab(
 }
 
 @Composable
-private fun StorageAndSecurityTab(
+private fun StorageTab(
     activeTab: BrowserTab,
     storage: StorageSnapshot?,
-    onRefresh: () -> Unit,
+    onDeleteStorageItem: (storageType: String, key: String) -> Unit,
+    onClearWebStorage: (storageType: String) -> Unit,
     onCopyMessage: (String) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -994,106 +1202,75 @@ private fun StorageAndSecurityTab(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // TLS / Security Audit Card
-        GlassSurface(
-            shape = RoundedCornerShape(18.dp),
-            accentColor = if (activeTab.isSecure) Status2xx else Status4xx,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (activeTab.isSecure) Icons.Default.Lock else Icons.Default.LockOpen,
-                            contentDescription = null,
-                            tint = if (activeTab.isSecure) Status2xx else Status4xx
-                        )
-                        Text(
-                            text = if (activeTab.isSecure) "اتصال مشفر عبر HTTPS / TLS" else "تحذير: اتصال HTTP غير مشفر",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (activeTab.isSecure) Status2xx else Status4xx
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            val certSummary = buildString {
-                                appendLine("URL: ${activeTab.url}")
-                                appendLine("HTTPS: ${activeTab.isSecure}")
-                                if (activeTab.tlsIssuedTo.isNotBlank()) appendLine("Issued To: ${activeTab.tlsIssuedTo}")
-                                if (activeTab.tlsIssuedBy.isNotBlank()) appendLine("Issued By: ${activeTab.tlsIssuedBy}")
-                                if (activeTab.tlsValidUntil.isNotBlank()) appendLine("Valid Until: ${activeTab.tlsValidUntil}")
-                            }.trim()
-                            clipboard.setText(AnnotatedString(certSummary))
-                            onCopyMessage("تم نسخ معلومات شهادة الأمان")
-                        },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "نسخ الشهادة", tint = DevCyan, modifier = Modifier.size(16.dp))
-                    }
-                }
-                if (activeTab.tlsIssuedTo.isNotBlank() || activeTab.tlsIssuedBy.isNotBlank()) {
-                    SelectionContainer {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "الشهادة صادرة لـ: ${activeTab.tlsIssuedTo.ifBlank { "—" }}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                text = "جهة الإصدار (CA): ${activeTab.tlsIssuedBy.ifBlank { "—" }}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            if (activeTab.tlsValidUntil.isNotBlank()) {
-                                Text(
-                                    text = "صالحة حتى: ${activeTab.tlsValidUntil}",
-                                    style = MonoSmallStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        if (activeTab.isHome) {
+            Text(
+                text = "افتح موقع ويب لإدارة Cookies و LocalStorage و SessionStorage وحذف المفاتيح مباشرة.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            return
         }
 
-        // Cookies
-        KeyValueSection(
+        KeyValueEditableSection(
             title = "ملفات تعريف الارتباط (Cookies: ${storage?.cookies?.size ?: 0})",
             items = storage?.cookies.orEmpty(),
-            emptyText = "لا توجد ملفات Cookies مسجلة لهذا الموقع."
+            emptyText = "لا توجد ملفات Cookies مسجلة لهذا الموقع.",
+            onDeleteKey = { key -> onDeleteStorageItem("cookies", key) },
+            onClearAll = { onClearWebStorage("cookies") },
+            onCopyKey = { k, v ->
+                clipboard.setText(AnnotatedString("$k=$v"))
+                onCopyMessage("تم نسخ Cookie: $k")
+            }
         )
 
-        KeyValueSection(
+        KeyValueEditableSection(
             title = "التخزين المحلي (localStorage: ${storage?.localStorage?.size ?: 0})",
             items = storage?.localStorage.orEmpty(),
-            emptyText = "لا توجد مفاتيح في localStorage."
+            emptyText = "لا توجد مفاتيح في localStorage.",
+            onDeleteKey = { key -> onDeleteStorageItem("local", key) },
+            onClearAll = { onClearWebStorage("local") },
+            onCopyKey = { k, v ->
+                clipboard.setText(AnnotatedString("$k: $v"))
+                onCopyMessage("تم نسخ مفتاح localStorage: $k")
+            }
         )
 
-        KeyValueSection(
+        KeyValueEditableSection(
             title = "تخزين الجلسة (sessionStorage: ${storage?.sessionStorage?.size ?: 0})",
             items = storage?.sessionStorage.orEmpty(),
-            emptyText = "لا توجد مفاتيح في sessionStorage."
+            emptyText = "لا توجد مفاتيح في sessionStorage.",
+            onDeleteKey = { key -> onDeleteStorageItem("session", key) },
+            onClearAll = { onClearWebStorage("session") },
+            onCopyKey = { k, v ->
+                clipboard.setText(AnnotatedString("$k: $v"))
+                onCopyMessage("تم نسخ مفتاح sessionStorage: $k")
+            }
         )
     }
 }
 
 @Composable
-private fun KeyValueSection(
+private fun KeyValueEditableSection(
     title: String,
     items: List<Pair<String, String>>,
-    emptyText: String
+    emptyText: String,
+    onDeleteKey: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onCopyKey: (String, String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text = title, style = MaterialTheme.typography.titleSmall, color = DevCyan)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleSmall, color = DevCyan)
+            if (items.isNotEmpty()) {
+                TextButton(onClick = onClearAll) {
+                    Text("مسح الكل", color = Status5xx, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
         if (items.isEmpty()) {
             Text(
                 text = emptyText,
@@ -1103,7 +1280,7 @@ private fun KeyValueSection(
         } else {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                 ) {
                     Column(
@@ -1111,15 +1288,32 @@ private fun KeyValueSection(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items.forEach { (k, v) ->
-                            Column {
-                                Text(text = k, style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold), color = EmberOrange)
-                                Text(
-                                    text = v.ifBlank { "(empty)" },
-                                    style = MonoSmallStyle,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(text = k, style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold), color = EmberOrange)
+                                    Text(
+                                        text = v.ifBlank { "(empty)" },
+                                        style = MonoSmallStyle,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onCopyKey(k, v) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "نسخ", tint = DevCyan, modifier = Modifier.size(15.dp))
+                                }
+                                IconButton(
+                                    onClick = { onDeleteKey(k) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = "حذف المفتاح", tint = Status5xx, modifier = Modifier.size(15.dp))
+                                }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                         }
@@ -1166,6 +1360,54 @@ private fun PerformanceAndExtensionsTab(
                 MetricBox("الموارد", performance.resourceCount.toString(), EmberOrange, Modifier.weight(1f))
             }
 
+            if (performance.resources.isNotEmpty()) {
+                Text(
+                    text = "تحليل الموارد المحمّلة (أحدث ${performance.resources.size} مورد)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = PrivateViolet
+                )
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            performance.resources.sortedByDescending { it.durationMs }.take(12).forEach { res ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(
+                                            text = UrlUtils.extractPath(res.name).ifBlank { res.name },
+                                            style = MonoSmallStyle,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${res.initiatorType} • ${UrlUtils.formatBytes(res.transferSize.takeIf { it > 0 })}",
+                                            style = MonoSmallStyle,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = "${res.durationMs}ms",
+                                        style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold),
+                                        color = if (res.durationMs > 300) Status4xx else Status2xx
+                                    )
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                            }
+                        }
+                    }
+                }
+            }
+
             if (performance.detectedStack.isNotEmpty()) {
                 Text(
                     text = "التقنيات المكتشفة في الصفحة",
@@ -1194,7 +1436,7 @@ private fun PerformanceAndExtensionsTab(
             }
         } else {
             Text(
-                text = "افتح موقع ويب ثم اضغط تحديث لعرض مخطط زمن الاتصال والتقنيات المكتشفة.",
+                text = "افتح موقع ويب ثم اضغط تحديث لعرض مخطط زمن الاتصال وتحليل الموارد والتقنيات المكتشفة.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

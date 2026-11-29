@@ -302,4 +302,86 @@ object UrlUtils {
         )
         return root.toString(2)
     }
+
+    private val SENSITIVE_JSON_FIELD_REGEX = Regex(
+        pattern = """"(password|passwd|pwd|secret|token|access_token|refresh_token|api_key|apikey|client_secret|authorization)"\s*:\s*"[^"]*"""",
+        option = RegexOption.IGNORE_CASE
+    )
+    private val SENSITIVE_FORM_FIELD_REGEX = Regex(
+        pattern = """(?i)(^|&)(password|passwd|pwd|secret|token|access_token|refresh_token|api_key|apikey|client_secret)=([^&]*)"""
+    )
+
+    /**
+     * Masks password, secret, and token fields in JSON or URL-encoded bodies before persistence/export.
+     */
+    fun redactSensitiveBodyText(raw: String): String {
+        if (raw.isBlank()) return raw
+        val pass1 = SENSITIVE_JSON_FIELD_REGEX.replace(raw) { match ->
+            """"${match.groupValues[1]}": "[REDACTED]""""
+        }
+        return SENSITIVE_FORM_FIELD_REGEX.replace(pass1) { match ->
+            "${match.groupValues[1]}${match.groupValues[2]}=[REDACTED]"
+        }
+    }
+
+    /**
+     * Parses `key=value` lines and appends them cleanly to an http/https URL.
+     */
+    fun appendQueryParams(baseUrl: String, paramsText: String): String {
+        val trimmedBase = baseUrl.trim()
+        if (paramsText.isBlank()) return trimmedBase
+        val pairs = paramsText.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .mapNotNull { line ->
+                val idx = line.indexOf('=')
+                if (idx > 0) {
+                    val key = line.substring(0, idx).trim()
+                    val value = line.substring(idx + 1).trim()
+                    if (key.isNotEmpty()) key to value else null
+                } else null
+            }
+        if (pairs.isEmpty()) return trimmedBase
+
+        val encodedPairs = pairs.joinToString("&") { (k, v) ->
+            "${URLEncoder.encode(k, StandardCharsets.UTF_8.name())}=${URLEncoder.encode(v, StandardCharsets.UTF_8.name())}"
+        }
+        val separator = if (trimmedBase.contains("?")) {
+            if (trimmedBase.endsWith("?") || trimmedBase.endsWith("&")) "" else "&"
+        } else {
+            "?"
+        }
+        return "$trimmedBase$separator$encodedPairs"
+    }
+
+    fun formatConsoleLogsAsText(logs: List<ConsoleLogEntry>): String {
+        if (logs.isEmpty()) return ""
+        val timeFmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+        return logs.joinToString("\n\n") { entry ->
+            val ts = timeFmt.format(Date(entry.timestamp))
+            val header = "[$ts] [${entry.severity.name}] ${entry.message}"
+            val src = if (entry.source.isNotBlank()) "\n  at ${entry.source}:${entry.lineNumber}" else ""
+            val stack = if (entry.stackTrace.isNotBlank()) "\n${entry.stackTrace}" else ""
+            header + src + stack
+        }
+    }
+
+    fun formatCodePretty(code: String, kind: SourceKind): String {
+        if (code.isBlank()) return code
+        return when (kind) {
+            SourceKind.JSON -> prettyPrintJsonIfPossible(code)
+            SourceKind.CSS -> code
+                .replace(Regex("\\s*\\{\\s*"), " {\n  ")
+                .replace(Regex(";\\s*"), ";\n  ")
+                .replace(Regex("\\s*\\}\\s*"), "\n}\n\n")
+                .replace(Regex("  \\n\\}"), "}")
+                .trim()
+            SourceKind.HTML -> code
+                .replace(Regex("><"), ">\n<")
+                .trim()
+            SourceKind.JS -> code
+                .replace(Regex(";\\s*(?=[^\\n])"), ";\n")
+                .trim()
+        }
+    }
 }

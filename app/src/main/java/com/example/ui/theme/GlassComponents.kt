@@ -1,14 +1,18 @@
 package com.example.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -22,8 +26,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Multi-layered iOS-inspired silk aurora backdrop that sits behind crystalline frosted panels
- * so light refraction, specular rims, and glass vibrancy feel rich in Dark and Light modes.
+ * Obsidian Black Liquid Glass backdrop with hardware-accelerated blur on Android 12+
+ * and ultra-subtle smoked silver/graphite specular light reflections.
  */
 @Composable
 fun VulpisAmbientCanvas(
@@ -35,68 +39,80 @@ fun VulpisAmbientCanvas(
     val baseBg = MaterialTheme.colorScheme.background
 
     val orbTopRight = when {
-        isPrivateMode -> PrivateViolet.copy(alpha = if (isDark) 0.28f else 0.16f)
-        isDark -> DevCyanDeep.copy(alpha = 0.24f)
-        else -> Color(0xFF60A5FA).copy(alpha = 0.18f)
+        isPrivateMode -> PrivateViolet.copy(alpha = if (isDark) 0.16f else 0.14f)
+        isDark -> Color.White.copy(alpha = 0.08f)
+        else -> Color(0xFF94A3B8).copy(alpha = 0.16f)
     }
     val orbMidLeft = when {
-        isPrivateMode -> Color(0xFF5E5CE6).copy(alpha = if (isDark) 0.22f else 0.13f)
-        isDark -> EmberOrange.copy(alpha = 0.15f)
-        else -> Color(0xFFFF9F68).copy(alpha = 0.13f)
+        isPrivateMode -> Color(0xFF6D28D9).copy(alpha = if (isDark) 0.14f else 0.12f)
+        isDark -> Color(0xFFB4B4C2).copy(alpha = 0.055f)
+        else -> Color(0xFFCBD5E1).copy(alpha = 0.22f)
     }
     val orbBottom = when {
-        isPrivateMode -> Color(0xFFBF5AF2).copy(alpha = if (isDark) 0.16f else 0.10f)
-        isDark -> DevCyan.copy(alpha = 0.16f)
-        else -> Color(0xFFA78BFA).copy(alpha = 0.12f)
+        isPrivateMode -> Color(0xFF9333EA).copy(alpha = if (isDark) 0.12f else 0.10f)
+        isDark -> Color.White.copy(alpha = 0.05f)
+        else -> Color(0xFF94A3B8).copy(alpha = 0.12f)
+    }
+
+    val blurBackdropModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Modifier.blur(radius = 52.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+    } else {
+        Modifier
     }
 
     Box(
-        modifier = modifier
-            .background(
-                Brush.verticalGradient(
-                    colors = if (isDark) {
-                        listOf(Color(0xFF0A0F1E), baseBg, Color(0xFF050810))
-                    } else {
-                        listOf(Color(0xFFF6F9FF), baseBg, Color(0xFFE6EEF9))
-                    }
-                )
+        modifier = modifier.background(
+            Brush.verticalGradient(
+                colors = if (isDark) {
+                    listOf(Color(0xFF000000), Color(0xFF050507), Color(0xFF000000))
+                } else {
+                    listOf(Color(0xFFF5F7FA), baseBg, Color(0xFFE7ECF2))
+                }
             )
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(orbTopRight, Color.Transparent),
-                        center = Offset(size.width * 0.86f, size.height * 0.10f),
-                        radius = size.maxDimension * 0.60f
-                    ),
-                    radius = size.maxDimension * 0.60f,
-                    center = Offset(size.width * 0.86f, size.height * 0.10f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(orbMidLeft, Color.Transparent),
-                        center = Offset(size.width * 0.12f, size.height * 0.42f),
-                        radius = size.maxDimension * 0.52f
-                    ),
-                    radius = size.maxDimension * 0.52f,
-                    center = Offset(size.width * 0.12f, size.height * 0.42f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(orbBottom, Color.Transparent),
-                        center = Offset(size.width * 0.65f, size.height * 0.88f),
-                        radius = size.maxDimension * 0.58f
-                    ),
-                    radius = size.maxDimension * 0.58f,
-                    center = Offset(size.width * 0.65f, size.height * 0.88f)
-                )
-            },
-        content = content
-    )
+        )
+    ) {
+        // Dedicated blurred smoked-glass reflection layer so foreground content stays crisp
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(blurBackdropModifier)
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(orbTopRight, Color.Transparent),
+                            center = Offset(size.width * 0.82f, size.height * 0.12f),
+                            radius = size.maxDimension * 0.52f
+                        ),
+                        radius = size.maxDimension * 0.52f,
+                        center = Offset(size.width * 0.82f, size.height * 0.12f)
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(orbMidLeft, Color.Transparent),
+                            center = Offset(size.width * 0.14f, size.height * 0.42f),
+                            radius = size.maxDimension * 0.48f
+                        ),
+                        radius = size.maxDimension * 0.48f,
+                        center = Offset(size.width * 0.14f, size.height * 0.42f)
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(orbBottom, Color.Transparent),
+                            center = Offset(size.width * 0.65f, size.height * 0.88f),
+                            radius = size.maxDimension * 0.50f
+                        ),
+                        radius = size.maxDimension * 0.50f,
+                        center = Offset(size.width * 0.65f, size.height * 0.88f)
+                    )
+                }
+        )
+        content()
+    }
 }
 
 /**
- * Apple Liquid Glass inspired frosted crystalline surface with layered translucency,
- * inner top specular sheen, hairline refractive gradient rim, and gentle ambient elevation.
+ * Smoked Obsidian Black Liquid Glass surface with glossy top specular reflection,
+ * crisp monochrome glass rim bevel, and deep ambient elevation.
  */
 @Composable
 fun GlassSurface(
@@ -111,26 +127,32 @@ fun GlassSurface(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     val topFill = if (isDark) {
-        if (elevated) Color(0xCC24304D) else Color(0xB3192238)
+        if (elevated) Color(0xCC1C1C22) else Color(0xB8141418)
     } else {
-        if (elevated) Color(0xEBFFFFFF) else Color(0xD6F8FBFF)
+        if (elevated) Color(0xF0FFFFFF) else Color(0xD9F8FAFC)
     }
     val midFill = if (isDark) {
-        if (elevated) Color(0xB8182036) else Color(0xA6131A2D)
+        if (elevated) Color(0xC7101014) else Color(0xAD0B0B0E)
     } else {
-        if (elevated) Color(0xD9F4F8FF) else Color(0xC2EDF3FC)
+        if (elevated) Color(0xE0F3F5F9) else Color(0xC7EDF0F5)
     }
     val bottomFill = if (isDark) {
-        if (elevated) Color(0xC7111728) else Color(0xB30E1322)
+        if (elevated) Color(0xDB060608) else Color(0xC4040406)
     } else {
-        if (elevated) Color(0xD1EBF2FC) else Color(0xB8E4ECF8)
+        if (elevated) Color(0xD9E8EDF4) else Color(0xBFE2E8F0)
     }
 
-    val topSpecular = if (isDark) Color.White.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.96f)
-    val midStroke = accentColor?.copy(alpha = if (isDark) 0.38f else 0.28f)
-        ?: if (isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF94A3B8).copy(alpha = 0.26f)
-    val bottomStroke = accentColor?.copy(alpha = if (isDark) 0.16f else 0.12f)
-        ?: if (isDark) Color.White.copy(alpha = 0.06f) else Color(0xFF94A3B8).copy(alpha = 0.16f)
+    val topSpecular = if (isDark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.96f)
+    val midStroke = if (isDark) {
+        accentColor?.copy(alpha = 0.22f) ?: Color.White.copy(alpha = 0.11f)
+    } else {
+        accentColor?.copy(alpha = 0.24f) ?: Color(0xFF94A3B8).copy(alpha = 0.24f)
+    }
+    val bottomStroke = if (isDark) {
+        Color.White.copy(alpha = 0.06f)
+    } else {
+        Color(0xFF94A3B8).copy(alpha = 0.14f)
+    }
 
     val fillBrush = Brush.verticalGradient(
         colors = listOf(topFill, midFill, bottomFill)
@@ -138,15 +160,19 @@ fun GlassSurface(
     val rimBrush = Brush.linearGradient(
         colors = listOf(topSpecular, midStroke, bottomStroke)
     )
-    val innerSheenColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f)
-    val tintWashColor = accentColor?.copy(alpha = if (isDark) 0.07f else 0.05f) ?: Color.Transparent
+    val innerSheenColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.58f)
+    val tintWashColor = if (isDark) {
+        accentColor?.copy(alpha = 0.035f) ?: Color.Transparent
+    } else {
+        accentColor?.copy(alpha = 0.04f) ?: Color.Transparent
+    }
 
     val shadowMod = if (elevated) {
         Modifier.shadow(
-            elevation = if (isDark) 10.dp else 8.dp,
+            elevation = if (isDark) 14.dp else 8.dp,
             shape = shape,
-            ambientColor = (accentColor ?: Color(0xFF0A84FF)).copy(alpha = if (isDark) 0.22f else 0.14f),
-            spotColor = (accentColor ?: Color(0xFF0A84FF)).copy(alpha = if (isDark) 0.28f else 0.18f),
+            ambientColor = Color.Black.copy(alpha = if (isDark) 0.72f else 0.14f),
+            spotColor = Color.Black.copy(alpha = if (isDark) 0.80f else 0.18f),
             clip = false
         )
     } else {
@@ -158,7 +184,6 @@ fun GlassSurface(
         .clip(shape)
         .background(fillBrush)
         .drawWithContent {
-            // Subtle accent luminescence + crystalline top bevel sheen
             if (tintWashColor != Color.Transparent) {
                 drawRect(
                     brush = Brush.radialGradient(
@@ -172,7 +197,7 @@ fun GlassSurface(
                 brush = Brush.verticalGradient(
                     colors = listOf(innerSheenColor, Color.Transparent),
                     startY = 0f,
-                    endY = (size.height * 0.42f).coerceAtLeast(1f)
+                    endY = (size.height * 0.38f).coerceAtLeast(1f)
                 )
             )
             drawContent()

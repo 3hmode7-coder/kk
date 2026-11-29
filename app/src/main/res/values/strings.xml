@@ -45,4 +45,11 @@
     <string name="action_edit_replay">تعديل وإعادة إرسال</string>
     <string name="action_zoom_in">تكبير الخط</string>
     <string name="action_zoom_out">تصغير الخط</string>
+    <string name="action_downloads_permissions">التنزيلات والأذونات</string>
+    <string name="tab_source">المصدر</string>
+    <string name="tab_security">الأمان</string>
+    <string name="action_save_session">حفظ الجلسة</string>
+    <string name="action_restore_session">استعادة</string>
+    <string name="cd_floating_tools_button">فتح قائمة أزرار المتصفح</string>
+    <string name="floating_tools_title">أدوات المتصفح</string>
 </resources>

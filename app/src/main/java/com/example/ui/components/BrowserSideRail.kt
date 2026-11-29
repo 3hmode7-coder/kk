@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.DeveloperMode
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Home
@@ -90,6 +91,7 @@ fun BrowserSideRail(
     devToolsOpen: Boolean,
     capturedRequestsCount: Int,
     activeExtensionsCount: Int,
+    downloadsCount: Int,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     onBack: () -> Unit,
@@ -100,6 +102,7 @@ fun BrowserSideRail(
     onOpenNetworkLogs: () -> Unit,
     onOpenApiComposer: () -> Unit,
     onOpenExtensions: () -> Unit,
+    onOpenBrowserManager: () -> Unit,
     onOpenTabs: () -> Unit,
     onNewTab: () -> Unit,
     onOpenFindInPage: () -> Unit,
@@ -337,6 +340,16 @@ fun BrowserSideRail(
                 accentColor = DevCyan,
                 onClick = onToggleDesktop,
                 testTag = "sidebar_desktop_btn"
+            )
+
+            SideRailItem(
+                icon = Icons.Default.Download,
+                label = stringResource(R.string.action_downloads_permissions),
+                expanded = expanded,
+                accentColor = Color(0xFF60A5FA),
+                badgeText = if (downloadsCount > 0) downloadsCount.coerceAtMost(99).toString() else null,
+                onClick = onOpenBrowserManager,
+                testTag = "sidebar_manager_btn"
             )
 
             SideRailItem(

@@ -65,20 +65,28 @@ import com.example.ui.theme.MonoSmallStyle
 import com.example.ui.theme.PrivateViolet
 import com.example.ui.theme.Status5xx
 
+import com.example.data.SavedSessionEntity
+import com.example.ui.theme.Status2xx
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TabsSwitcherSheet(
     tabs: List<BrowserTab>,
     activeTabId: String,
+    savedSessions: List<SavedSessionEntity>,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onNewTab: (isPrivate: Boolean) -> Unit,
+    onSaveSession: () -> Unit,
+    onRestoreSession: (SavedSessionEntity) -> Unit,
+    onDeleteSession: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
     ) {
         Column(
@@ -86,12 +94,24 @@ fun TabsSwitcherSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "التبويبات المفتوحة (${tabs.size})",
-                style = MaterialTheme.typography.titleLarge
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "التبويبات المفتوحة (${tabs.size})",
+                    style = MaterialTheme.typography.titleLarge
+                )
+                TextButton(
+                    onClick = onSaveSession,
+                    modifier = Modifier.testTag("tabs_save_session_btn")
+                ) {
+                    Text("حفظ الجلسة", color = DevCyan)
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -164,6 +184,54 @@ fun TabsSwitcherSheet(
                             }
                             IconButton(onClick = { onCloseTab(tab.id) }) {
                                 Icon(Icons.Default.Close, contentDescription = "إغلاق التبويب")
+                            }
+                        }
+                    }
+                }
+
+                if (savedSessions.isNotEmpty()) {
+                    item {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        Text(
+                            text = "الجلسات المحفوظة (${savedSessions.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = PrivateViolet
+                        )
+                    }
+                    items(savedSessions, key = { "session_${it.id}" }) { session ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, PrivateViolet.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = session.name,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${session.tabCount} تبويب محفوظ",
+                                        style = MonoSmallStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(onClick = { onRestoreSession(session) }) {
+                                    Text("استعادة", color = Status2xx)
+                                }
+                                IconButton(
+                                    onClick = { onDeleteSession(session.id) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = "حذف الجلسة", tint = Status5xx, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
                     }

@@ -1,14 +1,21 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -34,6 +41,18 @@ import com.example.engine.WebViewCommand
 import com.example.viewmodel.BrowserViewModel
 import java.io.ByteArrayInputStream
 
+private val ALLOWED_TELEMETRY_TYPES = setOf(
+    "xhr_fetch",
+    "console_stack",
+    "perf",
+    "dom",
+    "css_query",
+    "dom_inspect",
+    "sources",
+    "security_scan",
+    "storage"
+)
+
 private class VulpisJsBridge(
     private val tabId: String,
     private val onTelemetry: (tabId: String, token: String, type: String, payloadJson: String) -> Unit
@@ -42,7 +61,8 @@ private class VulpisJsBridge(
 
     @JavascriptInterface
     fun onTelemetry(token: String, type: String, payloadJson: String) {
-        if (payloadJson.length > 65_536) return
+        if (type !in ALLOWED_TELEMETRY_TYPES) return
+        if (payloadJson.length > 131_072) return
         mainHandler.post {
             onTelemetry(tabId, token, type, payloadJson)
         }
@@ -67,8 +87,13 @@ fun WebViewContainer(
     latestSettings[0] = settings
 
     fun configureWebViewSettings(webView: WebView, tab: BrowserTab, currentSettings: BrowserSettings) {
+        val host = UrlUtils.extractHost(tab.url)
+        val siteRule = viewModel.permissionForHost(host)
+        val allowJs = siteRule?.allowJavaScript ?: currentSettings.javaScriptEnabled
+        val allowCookies = (siteRule?.allowCookies ?: true) && !tab.isPrivate
+
         webView.settings.apply {
-            javaScriptEnabled = currentSettings.javaScriptEnabled
+            javaScriptEnabled = allowJs
             domStorageEnabled = true
             databaseEnabled = true
             useWideViewPort = true
@@ -76,10 +101,14 @@ fun WebViewContainer(
             builtInZoomControls = true
             displayZoomControls = false
             setSupportZoom(true)
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            // Security hardening: disable local file/content URI access from web pages
+            // Strict TLS & CORS isolation: never weaken file/CORS policies or bypass SSL errors
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             allowFileAccess = false
             allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
             userAgentString = UrlUtils.resolveUserAgent(
                 preset = currentSettings.userAgentPreset,
                 isDesktopMode = tab.isDesktopMode
@@ -87,7 +116,7 @@ fun WebViewContainer(
             textZoom = tab.textZoom
             cacheMode = if (tab.isPrivate) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
         }
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, !tab.isPrivate)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, allowCookies)
     }
 
     fun getOrCreateWebView(container: FrameLayout, tab: BrowserTab): WebView {
@@ -108,13 +137,40 @@ fun WebViewContainer(
                 },
                 "VulpisDevBridge"
             )
+            setDownloadListener { downloadUrl, userAgent, contentDisposition, mimetype, contentLength ->
+                if (!UrlUtils.isAllowedNavigationUrl(downloadUrl)) return@setDownloadListener
+                val guessedName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimetype)
+                    .ifBlank { "vulpis_download" }
+                val dmId = runCatching {
+                    val dm = container.context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+                    val req = DownloadManager.Request(Uri.parse(downloadUrl)).apply {
+                        setTitle(guessedName)
+                        setDescription("تنزيل عبر Vulpis Dev")
+                        setMimeType(mimetype)
+                        addRequestHeader("User-Agent", userAgent)
+                        val cookie = CookieManager.getInstance().getCookie(downloadUrl)
+                        if (!cookie.isNullOrBlank()) addRequestHeader("Cookie", cookie)
+                        setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, guessedName)
+                    }
+                    dm?.enqueue(req) ?: -1L
+                }.getOrDefault(-1L)
+
+                viewModel.recordDownload(
+                    downloadManagerId = dmId,
+                    fileName = guessedName,
+                    url = downloadUrl,
+                    mimeType = mimetype.orEmpty(),
+                    sizeBytes = contentLength,
+                    status = if (dmId > 0L) "ENQUEUED" else "RECORDED"
+                )
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
                     view: WebView?,
                     request: WebResourceRequest?
                 ): Boolean {
                     val targetUrl = request?.url?.toString() ?: return true
-                    // Block unsafe schemes such as file://, content://, intent://, javascript:
                     return !UrlUtils.isAllowedNavigationUrl(targetUrl)
                 }
 
@@ -193,6 +249,28 @@ fun WebViewContainer(
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     viewModel.onProgressChanged(tab.id, newProgress, view?.title)
+                }
+
+                override fun onPermissionRequest(request: PermissionRequest?) {
+                    if (request == null) return
+                    val origin = request.origin?.toString().orEmpty()
+                    if (viewModel.isOriginMediaAllowed(origin)) {
+                        request.grant(request.resources)
+                    } else {
+                        request.deny()
+                        viewModel.emitSnackbar("تم رفض إذن الوسائط للموقع (${UrlUtils.extractHost(origin)}) — يمكنك تفعيله من مدير أذونات المواقع")
+                    }
+                }
+
+                override fun onGeolocationPermissionsShowPrompt(
+                    origin: String?,
+                    callback: GeolocationPermissions.Callback?
+                ) {
+                    val allowed = !origin.isNullOrBlank() && viewModel.isOriginLocationAllowed(origin)
+                    callback?.invoke(origin, allowed, false)
+                    if (!allowed && !origin.isNullOrBlank()) {
+                        viewModel.emitSnackbar("تم رفض الموقع الجغرافي للموقع (${UrlUtils.extractHost(origin)})")
+                    }
                 }
 
                 override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
@@ -291,6 +369,43 @@ fun WebViewContainer(
                     )
                 }
 
+                is WebViewCommand.InspectElement -> {
+                    webViewsByTab[command.tabId]?.evaluateJavascript(
+                        ExtensionScripts.buildInspectElementScript(
+                            bridgeToken = viewModel.bridgeSessionToken,
+                            selector = command.selector
+                        ),
+                        null
+                    )
+                }
+
+                is WebViewCommand.EditDomLocally -> {
+                    webViewsByTab[command.tabId]?.evaluateJavascript(
+                        ExtensionScripts.buildEditDomScript(
+                            bridgeToken = viewModel.bridgeSessionToken,
+                            selector = command.selector,
+                            action = command.action,
+                            property = command.property,
+                            value = command.value
+                        ),
+                        null
+                    )
+                }
+
+                is WebViewCommand.RequestSourceBundle -> {
+                    webViewsByTab[command.tabId]?.evaluateJavascript(
+                        "if (window.__vulpisCollectSources) window.__vulpisCollectSources();",
+                        null
+                    )
+                }
+
+                is WebViewCommand.RequestSecurityScan -> {
+                    webViewsByTab[command.tabId]?.evaluateJavascript(
+                        "if (window.__vulpisScanSecurity) window.__vulpisScanSecurity();",
+                        null
+                    )
+                }
+
                 is WebViewCommand.RequestStorageSnapshot -> {
                     val wv = webViewsByTab[command.tabId]
                     if (wv != null) {
@@ -303,6 +418,46 @@ fun WebViewContainer(
                             "if (window.__vulpisCollectStorage) window.__vulpisCollectStorage();",
                             null
                         )
+                    }
+                }
+
+                is WebViewCommand.DeleteStorageItem -> {
+                    val wv = webViewsByTab[command.tabId]
+                    if (wv != null) {
+                        if (command.storageType == "cookies") {
+                            val currentUrl = wv.url.orEmpty()
+                            if (currentUrl.isNotBlank()) {
+                                CookieManager.getInstance().setCookie(
+                                    currentUrl,
+                                    "${command.key}=; Max-Age=0; path=/"
+                                )
+                                CookieManager.getInstance().flush()
+                                val cookies = runCatching { CookieManager.getInstance().getCookie(currentUrl) }.getOrNull()
+                                viewModel.updateCookiesForTab(command.tabId, cookies)
+                            }
+                        } else {
+                            wv.evaluateJavascript(
+                                ExtensionScripts.buildDeleteStorageScript(command.storageType, command.key),
+                                null
+                            )
+                        }
+                    }
+                }
+
+                is WebViewCommand.ClearWebStorage -> {
+                    val wv = webViewsByTab[command.tabId]
+                    if (wv != null) {
+                        if (command.storageType == "cookies") {
+                            CookieManager.getInstance().removeAllCookies {
+                                CookieManager.getInstance().flush()
+                                viewModel.updateCookiesForTab(command.tabId, "")
+                            }
+                        } else {
+                            wv.evaluateJavascript(
+                                ExtensionScripts.buildClearStorageScript(command.storageType),
+                                null
+                            )
+                        }
                     }
                 }
 
@@ -343,6 +498,7 @@ fun WebViewContainer(
                 is WebViewCommand.DestroyTab -> {
                     webViewsByTab.remove(command.tabId)?.let { wv ->
                         (wv.parent as? ViewGroup)?.removeView(wv)
+                        wv.removeJavascriptInterface("VulpisDevBridge")
                         wv.stopLoading()
                         wv.destroy()
                     }
@@ -361,6 +517,7 @@ fun WebViewContainer(
     DisposableEffect(Unit) {
         onDispose {
             webViewsByTab.values.forEach { wv ->
+                wv.removeJavascriptInterface("VulpisDevBridge")
                 wv.stopLoading()
                 wv.destroy()
             }
