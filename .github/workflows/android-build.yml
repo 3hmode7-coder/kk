@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   build-debug:
-    name: Test & Build Debug APK
+    name: Build Debug APK & Run Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -43,11 +43,15 @@ jobs:
         run: |
           set +o pipefail
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          mkdir -p "$SDK_DIR/licenses"
+          sudo mkdir -p "$SDK_DIR/licenses"
+          sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR"
+
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
 
-          # Pre-accept standard Android SDK & preview licenses so Gradle/AGP can auto-download any missing SDK packages (e.g. API 36.1)
+          # Pre-accept standard Android SDK & preview licenses so sdkmanager & AGP can download API 36.1
           printf '%s\n' \
             "24333f8a63b6825ea9c5514f83c2829b004d1fee" \
             "8933bad161af4178b1185d1a37fbf41ea5269c55" \
@@ -55,15 +59,32 @@ jobs:
             > "$SDK_DIR/licenses/android-sdk-license"
           echo "84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_DIR/licenses/android-sdk-preview-license"
 
-          # Best-effort pre-install via pre-installed sdkmanager (never blocks Gradle's built-in SDK downloader)
-          SDKMANAGER="$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1)"
-          if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
-            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "build-tools;36.0.0" "platforms;android-36" "platforms;android-36.1" || true
+          # Locate latest sdkmanager and install required SDK packages (AGP will also auto-download any missing pieces)
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | sort -r | head -n 1)"
           fi
 
+          if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
+            echo "Using sdkmanager: $SDKMANAGER"
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "cmdline-tools;latest" > /dev/null 2>&1 || true
+            if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+              SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+            fi
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" \
+              "platform-tools" \
+              "build-tools;36.0.0" \
+              "platforms;android-36" \
+              "platforms;android-36.1" || true
+          fi
+
+          echo "Installed Android SDK platforms:"
+          ls -la "$SDK_DIR/platforms" || true
+
       - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.3.1"
 
@@ -84,10 +105,9 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug --stacktrace
-
-      - name: Run unit & Robolectric tests
-        run: gradle :app:testDebugUnitTest --stacktrace
+        run: |
+          gradle --version
+          gradle :app:assembleDebug --no-configuration-cache --stacktrace
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -96,6 +116,9 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 30
           if-no-files-found: error
+
+      - name: Run unit & Robolectric tests
+        run: gradle :app:testDebugUnitTest --no-configuration-cache --stacktrace
 
   build-release:
     name: Build Signed Release APK & AAB
@@ -117,9 +140,13 @@ jobs:
         run: |
           set +o pipefail
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          mkdir -p "$SDK_DIR/licenses"
+          sudo mkdir -p "$SDK_DIR/licenses"
+          sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR"
+
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
 
           printf '%s\n' \
             "24333f8a63b6825ea9c5514f83c2829b004d1fee" \
@@ -128,14 +155,27 @@ jobs:
             > "$SDK_DIR/licenses/android-sdk-license"
           echo "84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_DIR/licenses/android-sdk-preview-license"
 
-          SDKMANAGER="$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | sort -r | head -n 1)"
+          fi
+
           if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
-            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "build-tools;36.0.0" "platforms;android-36" "platforms;android-36.1" || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "cmdline-tools;latest" > /dev/null 2>&1 || true
+            if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+              SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+            fi
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" \
+              "platform-tools" \
+              "build-tools;36.0.0" \
+              "platforms;android-36" \
+              "platforms;android-36.1" || true
           fi
 
       - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.3.1"
 
@@ -154,7 +194,7 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle :app:assembleRelease :app:bundleRelease --stacktrace
+        run: gradle :app:assembleRelease :app:bundleRelease --no-configuration-cache --stacktrace
 
       - name: Clean up keystore file
         if: always()
