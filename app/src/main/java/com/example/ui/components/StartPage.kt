@@ -312,7 +312,7 @@ private fun HeroBannerCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = if (isPrivateTab) "جلسة تصفح خاص" else "VULPIS GLASS DEV",
+                            text = if (isPrivateTab) "جلسة تصفح خاص" else "VULPIS LIQUID GLASS",
                             style = MonoSmallStyle,
                             color = Color.White
                         )
@@ -343,7 +343,7 @@ private fun HeroBannerCard(
                     text = if (isPrivateTab) {
                         "لا يتم حفظ سجل التصفح أو ملفات التتبع لهذه الجلسة مع بقاء أدوات الشبكة جاهزة."
                     } else {
-                        "واجهة متريال زجاجية حديثة — إضافات مخصصة، حجب متتبعات، ومراقبة فورية لاتصالات الشبكة."
+                        "واجهة بلورية حديثة مع شريط جانبي ذكي — إضافات مخصصة، تحليل فوري ونسخ لنصوص اتصالات الشبكة."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFE2E8F0),

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,12 +13,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.NetworkPing
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -25,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -33,22 +40,28 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.engine.NetworkRequestLog
 import com.example.engine.UrlUtils
 import com.example.ui.theme.DevCyan
 import com.example.ui.theme.EmberOrange
+import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.MonoSmallStyle
+import com.example.ui.theme.PrivateViolet
 import com.example.ui.theme.Status2xx
 import com.example.ui.theme.Status4xx
 import com.example.ui.theme.Status5xx
@@ -60,15 +73,23 @@ fun NetworkDetailSheet(
     request: NetworkRequestLog,
     isProbing: Boolean,
     onProbeNow: () -> Unit,
+    onEditAndReplay: () -> Unit,
     onCopyCurl: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+
+    fun copyToClipboard(text: String, confirmation: String) {
+        clipboard.setText(AnnotatedString(text))
+        onCopyCurl(confirmation)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
     ) {
         Column(
@@ -79,24 +100,68 @@ fun NetworkDetailSheet(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "محلل تفاصيل الاتصال",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "محلل تفاصيل الاتصال",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row {
+                    IconButton(
+                        onClick = {
+                            copyToClipboard(
+                                UrlUtils.formatNetworkLogAsText(request),
+                                "تم نسخ نص الاتصال بالكامل"
+                            )
+                        },
+                        modifier = Modifier.testTag("network_copy_header_quick_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = stringResource(R.string.action_copy_text),
+                            tint = DevCyan
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "Vulpis Network Log: ${request.method} ${request.host}")
+                                putExtra(Intent.EXTRA_TEXT, UrlUtils.formatNetworkLogAsText(request))
+                            }
+                            context.startActivity(Intent.createChooser(intent, "مشاركة تفاصيل الاتصال"))
+                        },
+                        modifier = Modifier.testTag("network_share_detail_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "مشاركة تقرير الاتصال",
+                            tint = EmberOrange
+                        )
+                    }
+                }
+            }
 
-            // URL & Badges
+            // Frosted Crystal URL & Badges Card (text is directly selectable too!)
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
+                GlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    accentColor = DevCyan,
+                    elevated = true,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             BadgePill(request.method, EmberOrange)
@@ -121,11 +186,13 @@ fun NetworkDetailSheet(
                             style = MonoSmallStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(
-                            text = request.url,
-                            style = MonoCodeStyle,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = request.url,
+                                style = MonoCodeStyle,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                         if (request.blockedByRule.isNotBlank()) {
                             Text(
                                 text = "تم الحجب بواسطة: ${request.blockedByRule}",
@@ -137,45 +204,98 @@ fun NetworkDetailSheet(
                 }
             }
 
-            // Action Buttons: Live OkHttp Probe + Copy cURL
+            // Primary Actions: Live OkHttp Probe + Edit & Replay in API Composer
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = onProbeNow,
                     enabled = !isProbing,
-                    colors = ButtonDefaults.buttonColors(containerColor = DevCyan, contentColor = Color(0xFF0C0E17)),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = DevCyan, contentColor = Color(0xFF070A12)),
                     modifier = Modifier
                         .weight(1f)
+                        .height(48.dp)
                         .testTag("network_live_probe_btn")
                 ) {
                     if (isProbing) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
-                            color = Color(0xFF0C0E17)
+                            color = Color(0xFF070A12)
                         )
                     } else {
                         Icon(Icons.Default.NetworkPing, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("فحص حي (OkHttp)", style = MaterialTheme.typography.labelLarge)
+                    Text("فحص حي", style = MaterialTheme.typography.labelLarge)
+                }
+
+                Button(
+                    onClick = onEditAndReplay,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PrivateViolet, contentColor = Color.White),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("network_edit_replay_btn")
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_edit_replay), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+            }
+
+            // Dedicated Copy Actions Row: Copy URL + Copy Full Text + Copy cURL
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { copyToClipboard(request.url, "تم نسخ رابط الاتصال") },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("network_copy_url_btn")
+                ) {
+                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("نسخ الرابط", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = {
-                        val curl = UrlUtils.buildCurlCommand(request)
-                        clipboard.setText(AnnotatedString(curl))
-                        onCopyCurl("تم نسخ أمر cURL إلى الحافظة")
+                        copyToClipboard(
+                            UrlUtils.formatNetworkLogAsText(request),
+                            "تم نسخ النص الكامل للاتصال"
+                        )
                     },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("network_copy_full_text_btn")
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("نسخ النص", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        copyToClipboard(
+                            UrlUtils.buildCurlCommand(request),
+                            "تم نسخ أمر cURL إلى الحافظة"
+                        )
+                    },
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("network_copy_curl_btn")
                 ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("نسخ كـ cURL", style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("cURL", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
 
@@ -199,11 +319,13 @@ fun NetworkDetailSheet(
             }
 
             if (request.cipherSuite.isNotBlank()) {
-                Text(
-                    text = "تشفير TLS: ${request.cipherSuite}",
-                    style = MonoSmallStyle,
-                    color = Status2xx
-                )
+                SelectionContainer {
+                    Text(
+                        text = "تشفير TLS: ${request.cipherSuite}",
+                        style = MonoSmallStyle,
+                        color = Status2xx
+                    )
+                }
             }
 
             // Security Headers Audit (when response headers are available)
@@ -211,14 +333,40 @@ fun NetworkDetailSheet(
                 SecurityHeadersAuditCard(responseHeaders = request.responseHeaders)
             }
 
-            HeadersSection(title = "ترويسات الطلب (Request Headers)", headers = request.requestHeaders)
-            HeadersSection(title = "ترويسات الاستجابة (Response Headers)", headers = request.responseHeaders)
+            HeadersSection(
+                title = "ترويسات الطلب (Request Headers)",
+                headers = request.requestHeaders,
+                copyTag = "copy_request_headers_btn",
+                onCopy = { text -> copyToClipboard(text, "تم نسخ ترويسات الطلب") }
+            )
+            HeadersSection(
+                title = "ترويسات الاستجابة (Response Headers)",
+                headers = request.responseHeaders,
+                copyTag = "copy_response_headers_btn",
+                onCopy = { text -> copyToClipboard(text, "تم نسخ ترويسات الاستجابة") }
+            )
 
             if (request.requestBodyPreview.isNotBlank()) {
-                CodePreviewBlock("حمولة الطلب (Request Payload)", request.requestBodyPreview)
+                val prettyReq = remember(request.requestBodyPreview) {
+                    UrlUtils.prettyPrintJsonIfPossible(request.requestBodyPreview)
+                }
+                CodePreviewBlock(
+                    title = "حمولة الطلب (Request Payload)",
+                    content = prettyReq,
+                    copyTag = "copy_request_body_btn",
+                    onCopy = { copyToClipboard(prettyReq, "تم نسخ حمولة الطلب") }
+                )
             }
             if (request.responseBodyPreview.isNotBlank()) {
-                CodePreviewBlock("معاينة الاستجابة (Response Preview)", request.responseBodyPreview)
+                val prettyResp = remember(request.responseBodyPreview) {
+                    UrlUtils.prettyPrintJsonIfPossible(request.responseBodyPreview)
+                }
+                CodePreviewBlock(
+                    title = "معاينة الاستجابة (JSON / Text)",
+                    content = prettyResp,
+                    copyTag = "copy_response_body_btn",
+                    onCopy = { copyToClipboard(prettyResp, "تم نسخ نص الاستجابة") }
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -229,27 +377,28 @@ fun NetworkDetailSheet(
 @Composable
 private fun BadgePill(text: String, color: Color) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(9.dp),
         color = color.copy(alpha = 0.18f)
     ) {
         Text(
             text = text,
             style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold),
             color = color,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
 }
 
 @Composable
 private fun SmallInfoCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
+    GlassSurface(
         modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
+        shape = RoundedCornerShape(14.dp)
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(text = value, style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold))
@@ -268,12 +417,15 @@ private fun SecurityHeadersAuditCard(responseHeaders: Map<String, String>) {
         "X-Frame-Options" to ("x-frame-options" in lowerKeys)
     )
 
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+    GlassSurface(
+        shape = RoundedCornerShape(18.dp),
+        accentColor = DevCyan,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
@@ -313,32 +465,63 @@ private fun SecurityHeadersAuditCard(responseHeaders: Map<String, String>) {
 }
 
 @Composable
-private fun HeadersSection(title: String, headers: Map<String, String>) {
+private fun HeadersSection(
+    title: String,
+    headers: Map<String, String>,
+    copyTag: String,
+    onCopy: (String) -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text = "$title (${headers.size})", style = MaterialTheme.typography.titleSmall, color = EmberOrange)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = "$title (${headers.size})", style = MaterialTheme.typography.titleSmall, color = EmberOrange)
+            if (headers.isNotEmpty()) {
+                IconButton(
+                    onClick = {
+                        val formatted = headers.entries.joinToString("\n") { (k, v) -> "$k: $v" }
+                        onCopy(formatted)
+                    },
+                    modifier = Modifier.size(36.dp).testTag(copyTag)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "نسخ $title",
+                        tint = DevCyan,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+        }
+
         if (headers.isEmpty()) {
             Text(
-                text = "اضغط «فحص حي (OkHttp)» لجلب جميع ترويسات الخادم الكاملة.",
+                text = "اضغط «فحص حي عبر OkHttp» لجلب جميع ترويسات الخادم الكاملة.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.background,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                GlassSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        headers.entries.forEach { (k, v) ->
-                            Column {
-                                Text(text = k, style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold), color = DevCyan)
-                                Text(text = v, style = MonoSmallStyle, color = MaterialTheme.colorScheme.onSurface)
+                    SelectionContainer {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            headers.entries.forEach { (k, v) ->
+                                Column {
+                                    Text(text = k, style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold), color = DevCyan)
+                                    Text(text = v, style = MonoSmallStyle, color = MaterialTheme.colorScheme.onSurface)
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                         }
                     }
                 }
@@ -348,21 +531,46 @@ private fun HeadersSection(title: String, headers: Map<String, String>) {
 }
 
 @Composable
-private fun CodePreviewBlock(title: String, content: String) {
+private fun CodePreviewBlock(
+    title: String,
+    content: String,
+    copyTag: String,
+    onCopy: () -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text = title, style = MaterialTheme.typography.titleSmall, color = DevCyan)
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.background,
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleSmall, color = DevCyan)
+            IconButton(
+                onClick = onCopy,
+                modifier = Modifier.size(36.dp).testTag(copyTag)
             ) {
-                Text(
-                    text = content,
-                    style = MonoSmallStyle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth().padding(10.dp)
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = "نسخ $title",
+                    tint = DevCyan,
+                    modifier = Modifier.size(17.dp)
                 )
+            }
+        }
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            GlassSurface(
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                SelectionContainer {
+                    Text(
+                        text = content,
+                        style = MonoSmallStyle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                    )
+                }
             }
         }
     }

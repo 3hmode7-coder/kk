@@ -84,6 +84,7 @@ fun WebViewContainer(
                 preset = currentSettings.userAgentPreset,
                 isDesktopMode = tab.isDesktopMode
             )
+            textZoom = tab.textZoom
             cacheMode = if (tab.isPrivate) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, !tab.isPrivate)
@@ -213,6 +214,9 @@ fun WebViewContainer(
                     return true
                 }
             }
+            setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+                viewModel.onFindMatchesUpdated(activeMatchOrdinal, numberOfMatches)
+            }
         }
 
         configureWebViewSettings(webView, tab, latestSettings[0])
@@ -318,6 +322,22 @@ fun WebViewContainer(
                             null
                         )
                     }
+                }
+
+                is WebViewCommand.FindInPage -> {
+                    webViewsByTab[command.tabId]?.findAllAsync(command.query)
+                }
+
+                is WebViewCommand.FindNext -> {
+                    webViewsByTab[command.tabId]?.findNext(command.forward)
+                }
+
+                is WebViewCommand.ClearFind -> {
+                    webViewsByTab[command.tabId]?.clearMatches()
+                }
+
+                is WebViewCommand.SetTextZoom -> {
+                    webViewsByTab[command.tabId]?.settings?.textZoom = command.textZoom
                 }
 
                 is WebViewCommand.DestroyTab -> {

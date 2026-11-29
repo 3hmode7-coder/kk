@@ -34,7 +34,8 @@ enum class ActiveOverlay {
     EXTENSIONS,
     LIBRARY,
     SETTINGS,
-    NETWORK_LOGS_SCREEN
+    NETWORK_LOGS_SCREEN,
+    API_COMPOSER
 }
 
 enum class ConsoleSeverity {
@@ -45,6 +46,20 @@ enum class ConsoleSeverity {
     COMMAND,
     RESULT
 }
+
+data class FindInPageState(
+    val isOpen: Boolean = false,
+    val query: String = "",
+    val activeMatchOrdinal: Int = 0,
+    val numberOfMatches: Int = 0
+)
+
+data class ApiComposerDraft(
+    val url: String = "https://httpbin.org/get",
+    val method: String = "GET",
+    val headersText: String = "Accept: application/json\nUser-Agent: Vulpis-Dev/1.0",
+    val bodyText: String = ""
+)
 
 data class BrowserTab(
     val id: String = UUID.randomUUID().toString(),
@@ -57,6 +72,7 @@ data class BrowserTab(
     val isDesktopMode: Boolean = false,
     val isPrivate: Boolean = false,
     val isSecure: Boolean = true,
+    val textZoom: Int = 100,
     val tlsIssuedTo: String = "",
     val tlsIssuedBy: String = "",
     val tlsValidUntil: String = "",
@@ -149,6 +165,10 @@ sealed interface WebViewCommand {
     data class RequestStorageSnapshot(val tabId: String) : WebViewCommand
     data class RequestPerformanceSnapshot(val tabId: String) : WebViewCommand
     data class ReapplyExtensions(val tabId: String) : WebViewCommand
+    data class FindInPage(val tabId: String, val query: String) : WebViewCommand
+    data class FindNext(val tabId: String, val forward: Boolean) : WebViewCommand
+    data class ClearFind(val tabId: String) : WebViewCommand
+    data class SetTextZoom(val tabId: String, val textZoom: Int) : WebViewCommand
     data class DestroyTab(val tabId: String) : WebViewCommand
     data object ClearAllWebData : WebViewCommand
 }

@@ -1,6 +1,8 @@
 package com.example.ui
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,26 +27,31 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NetworkPing
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -54,16 +61,22 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.example.engine.NetworkRequestLog
 import com.example.engine.UrlUtils
 import com.example.ui.theme.DevCyan
@@ -101,11 +114,25 @@ fun NetworkLogsScreen(
     onCaptureSampleOkHttp: () -> Unit,
     onClearAllLogs: () -> Unit,
     onNavigateBack: () -> Unit,
+    onCopyMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onNavigateBack)
 
     var statusFilter by remember { mutableStateOf(StatusCategoryFilter.ALL) }
+    var showDomainAnalytics by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    fun copyAndNotify(text: String, message: String) {
+        clipboard.setText(AnnotatedString(text))
+        onCopyMessage(message)
+        scope.launch {
+            snackbarHostState.showSnackbar(message)
+        }
+    }
 
     val filteredLogs = remember(logs, statusFilter) {
         logs.filter { log ->
@@ -128,10 +155,20 @@ fun NetworkLogsScreen(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = Color.Transparent,
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
                 ),
                 navigationIcon = {
                     IconButton(
@@ -160,6 +197,52 @@ fun NetworkLogsScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showDomainAnalytics = !showDomainAnalytics },
+                        enabled = logs.isNotEmpty(),
+                        modifier = Modifier.testTag("network_logs_domains_toggle_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BarChart,
+                            contentDescription = "تحليل النطاقات",
+                            tint = if (showDomainAnalytics) EmberOrange else DevCyan
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val summary = UrlUtils.formatNetworkLogsSummary(filteredLogs)
+                            if (summary.isNotBlank()) {
+                                copyAndNotify(summary, "تم نسخ ${filteredLogs.size} اتصال إلى الحافظة")
+                            }
+                        },
+                        enabled = filteredLogs.isNotEmpty(),
+                        modifier = Modifier.testTag("network_logs_copy_all_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "نسخ جميع سجلات الشبكة",
+                            tint = if (filteredLogs.isNotEmpty()) DevCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val harJson = UrlUtils.buildHarExportJson(filteredLogs)
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/json"
+                                putExtra(Intent.EXTRA_SUBJECT, "Vulpis Dev HAR 1.2 (${filteredLogs.size} requests)")
+                                putExtra(Intent.EXTRA_TEXT, harJson)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "تصدير ومشاركة HAR 1.2"))
+                        },
+                        enabled = filteredLogs.isNotEmpty(),
+                        modifier = Modifier.testTag("network_logs_export_har_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "تصدير HAR 1.2 ومشاركته",
+                            tint = if (filteredLogs.isNotEmpty()) Status2xx else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     IconButton(
                         onClick = onCaptureSampleOkHttp,
                         modifier = Modifier.testTag("network_logs_capture_btn")
@@ -223,6 +306,7 @@ fun NetworkLogsScreen(
                         }
                     },
                     singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
                     textStyle = MonoCodeStyle,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -252,6 +336,17 @@ fun NetworkLogsScreen(
                     }
                 }
 
+                // Collapsible Domain Traffic Analytics Card
+                AnimatedVisibility(visible = showDomainAnalytics && logs.isNotEmpty()) {
+                    DomainBreakdownAnalyticsCard(
+                        logs = filteredLogs.ifEmpty { logs },
+                        onSelectDomain = { host -> onSearchQueryChange(host) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                    )
+                }
+
                 if (filteredLogs.isEmpty()) {
                     EmptyNetworkLogsState(
                         hasSearchFilter = searchQuery.isNotBlank() || statusFilter != StatusCategoryFilter.ALL,
@@ -272,7 +367,13 @@ fun NetworkLogsScreen(
                         items(filteredLogs, key = { it.id }) { log ->
                             NetworkLogCard(
                                 log = log,
-                                onClick = { onSelectLog(log.id) }
+                                onClick = { onSelectLog(log.id) },
+                                onCopy = {
+                                    copyAndNotify(
+                                        UrlUtils.formatNetworkLogAsText(log),
+                                        "تم نسخ نص الاتصال إلى الحافظة"
+                                    )
+                                }
                             )
                         }
                         item {
@@ -324,7 +425,8 @@ private fun SummaryStatTile(
 @Composable
 private fun NetworkLogCard(
     log: NetworkRequestLog,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onCopy: () -> Unit
 ) {
     val statusColor = when {
         log.isBlocked -> StatusBlocked
@@ -421,6 +523,19 @@ private fun NetworkLogCard(
                             style = MonoSmallStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        IconButton(
+                            onClick = onCopy,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .testTag("network_log_copy_${log.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "نسخ نص الاتصال",
+                                tint = DevCyan,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
                     }
                 }
 
@@ -530,6 +645,83 @@ private fun EmptyNetworkLogsState(
                     Icon(Icons.Default.NetworkPing, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("التقاط فحص HTTP مباشر", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DomainBreakdownAnalyticsCard(
+    logs: List<NetworkRequestLog>,
+    onSelectDomain: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val domainStats = remember(logs) {
+        logs.groupBy { it.host.ifBlank { "unknown" } }
+            .map { (host, items) ->
+                Triple(host, items.size, items.sumOf { it.sizeBytes ?: 0L })
+            }
+            .sortedByDescending { it.second }
+            .take(5)
+    }
+    val maxCount = (domainStats.firstOrNull()?.second ?: 1).coerceAtLeast(1)
+
+    GlassSurface(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        accentColor = DevCyan,
+        elevated = true
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "تحليل أعلى النطاقات اتصالاً (اضغط للتصفية)",
+                style = MaterialTheme.typography.titleSmall,
+                color = DevCyan
+            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                domainStats.forEach { (host, count, bytes) ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSelectDomain(host) }
+                            .padding(vertical = 3.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = host,
+                                style = MonoSmallStyle.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "$count req • ${UrlUtils.formatBytes(if (bytes > 0) bytes else null)}",
+                                style = MonoSmallStyle,
+                                color = EmberOrange
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { count.toFloat() / maxCount.toFloat() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(50)),
+                            color = DevCyan,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        )
+                    }
                 }
             }
         }

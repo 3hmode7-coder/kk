@@ -2,8 +2,11 @@ package com.example.engine
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class NetworkProbeResult(
@@ -25,8 +28,8 @@ class NetworkProbeService(
     trafficInterceptor: NetworkTrafficInterceptor? = null
 ) {
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .apply {
@@ -42,9 +45,31 @@ class NetworkProbeService(
         tabId: String = "okhttp_probe",
         existingLogId: String? = null,
         skipPersist: Boolean = false
+    ): NetworkProbeResult {
+        val safeMethod = if (method.equals("HEAD", ignoreCase = true)) "HEAD" else "GET"
+        return executeCustomRequest(
+            url = url,
+            method = safeMethod,
+            customHeaders = emptyMap(),
+            requestBody = "",
+            tabId = tabId,
+            existingLogId = existingLogId,
+            skipPersist = skipPersist
+        )
+    }
+
+    suspend fun executeCustomRequest(
+        url: String,
+        method: String = "GET",
+        customHeaders: Map<String, String> = emptyMap(),
+        requestBody: String = "",
+        tabId: String = "api_composer",
+        existingLogId: String? = null,
+        skipPersist: Boolean = false
     ): NetworkProbeResult =
         withContext(Dispatchers.IO) {
-            if (!UrlUtils.isAllowedNavigationUrl(url) || url == HOME_URL) {
+            val normalizedUrl = url.trim()
+            if (!UrlUtils.isAllowedNavigationUrl(normalizedUrl) || normalizedUrl == HOME_URL) {
                 return@withContext NetworkProbeResult(
                     statusCode = 0,
                     statusText = "Unsupported scheme",
@@ -57,20 +82,43 @@ class NetworkProbeService(
                     redirectCount = 0,
                     responseHeaders = emptyMap(),
                     bodyPreview = "",
-                    errorMessage = "يسمح بالفحص المباشر لروابط HTTP/HTTPS فقط."
+                    errorMessage = "يسمح بإرسال الطلبات المباشرة لروابط HTTP/HTTPS فقط."
                 )
             }
 
             val startNs = System.nanoTime()
             try {
-                val safeMethod = if (method.equals("HEAD", ignoreCase = true)) "HEAD" else "GET"
+                val upperMethod = method.trim().uppercase(Locale.US)
+                    .takeIf { it in setOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD") }
+                    ?: "GET"
+                val contentTypeHeader = customHeaders.entries
+                    .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                    ?.value
+                    ?: if (requestBody.trimStart().startsWith("{") || requestBody.trimStart().startsWith("[")) {
+                        "application/json; charset=utf-8"
+                    } else {
+                        "text/plain; charset=utf-8"
+                    }
+
+                val okHttpBody = when (upperMethod) {
+                    "GET", "HEAD" -> null
+                    "DELETE" -> if (requestBody.isBlank()) null else requestBody.toRequestBody(contentTypeHeader.toMediaTypeOrNull())
+                    else -> requestBody.toRequestBody(contentTypeHeader.toMediaTypeOrNull())
+                }
+
                 val requestBuilder = Request.Builder()
-                    .url(url)
-                    .method(safeMethod, null)
+                    .url(normalizedUrl)
+                    .method(upperMethod, okHttpBody)
                     .header("User-Agent", UrlUtils.UA_FIREFOX_ANDROID)
                     .header("Accept", "*/*")
-                    .header(NetworkTrafficInterceptor.HEADER_INTERNAL_TAB_ID, tabId)
 
+                customHeaders.forEach { (key, value) ->
+                    if (!key.startsWith("X-Vulpis-Internal-", ignoreCase = true) && key.isNotBlank()) {
+                        runCatching { requestBuilder.header(key, value) }
+                    }
+                }
+
+                requestBuilder.header(NetworkTrafficInterceptor.HEADER_INTERNAL_TAB_ID, tabId)
                 if (!existingLogId.isNullOrBlank()) {
                     requestBuilder.header(NetworkTrafficInterceptor.HEADER_INTERNAL_LOG_ID, existingLogId)
                 }
@@ -104,7 +152,7 @@ class NetworkProbeService(
                         mime.isBlank()
 
                     val preview = if (isTextual && bodyBytes.isNotEmpty()) {
-                        String(bodyBytes, 0, minOf(bodyBytes.size, 4096), Charsets.UTF_8)
+                        String(bodyBytes, 0, minOf(bodyBytes.size, 8192), Charsets.UTF_8)
                     } else if (bodyBytes.isNotEmpty()) {
                         "[محتوى ثنائي — ${UrlUtils.formatBytes(bodyBytes.size.toLong())}]"
                     } else {

@@ -23,8 +23,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import android.content.Intent
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Api
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
@@ -63,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -122,6 +127,7 @@ fun DevToolsPanel(
     onToggleRecording: () -> Unit,
     onToggleShowAllStoredLogs: (Boolean) -> Unit,
     onCaptureViaOkHttp: () -> Unit,
+    onOpenApiComposer: () -> Unit,
     onOpenFullLogsScreen: () -> Unit,
     onClearNetwork: () -> Unit,
     onFilterChange: (NetworkFilter) -> Unit,
@@ -237,7 +243,7 @@ fun DevToolsPanel(
             ScrollableTabRow(
                 selectedTabIndex = DevToolsTab.entries.indexOf(selectedTab),
                 edgePadding = 8.dp,
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = Color.Transparent,
                 contentColor = DevCyan
             ) {
                 DevToolsTab.entries.forEach { tab ->
@@ -276,17 +282,20 @@ fun DevToolsPanel(
                         totalStoredLogsCount = totalStoredLogsCount,
                         onToggleShowAllStoredLogs = onToggleShowAllStoredLogs,
                         onCaptureViaOkHttp = onCaptureViaOkHttp,
+                        onOpenApiComposer = onOpenApiComposer,
                         onOpenFullLogsScreen = onOpenFullLogsScreen,
                         onFilterChange = onFilterChange,
                         onSearchChange = onSearchChange,
                         onClear = onClearNetwork,
-                        onInspectRequest = onInspectRequest
+                        onInspectRequest = onInspectRequest,
+                        onCopyMessage = onCopyMessage
                     )
 
                     DevToolsTab.CONSOLE -> ConsoleTab(
                         logs = consoleLogs,
                         onRunCommand = onRunConsoleCommand,
-                        onClear = onClearConsole
+                        onClear = onClearConsole,
+                        onCopyMessage = onCopyMessage
                     )
 
                     DevToolsTab.ELEMENTS -> ElementsTab(
@@ -300,7 +309,8 @@ fun DevToolsPanel(
                     DevToolsTab.STORAGE -> StorageAndSecurityTab(
                         activeTab = activeTab,
                         storage = storageSnapshot,
-                        onRefresh = onRefreshSnapshots
+                        onRefresh = onRefreshSnapshots,
+                        onCopyMessage = onCopyMessage
                     )
 
                     DevToolsTab.PERFORMANCE -> PerformanceAndExtensionsTab(
@@ -324,12 +334,16 @@ private fun NetworkMonitorTab(
     totalStoredLogsCount: Int,
     onToggleShowAllStoredLogs: (Boolean) -> Unit,
     onCaptureViaOkHttp: () -> Unit,
+    onOpenApiComposer: () -> Unit,
     onOpenFullLogsScreen: () -> Unit,
     onFilterChange: (NetworkFilter) -> Unit,
     onSearchChange: (String) -> Unit,
     onClear: () -> Unit,
-    onInspectRequest: (String) -> Unit
+    onInspectRequest: (String) -> Unit,
+    onCopyMessage: (String) -> Unit
 ) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val filtered = remember(logs, filter, searchQuery) {
         val q = searchQuery.trim().lowercase()
         logs.filter { log ->
@@ -354,13 +368,13 @@ private fun NetworkMonitorTab(
     val totalBytes = logs.sumOf { it.sizeBytes ?: 0L }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Search + OkHttp Capture + Clear Row
+        // Search + Copy All + HAR Export + API Composer + OkHttp Capture + Full Screen + Clear Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             OutlinedTextField(
                 value = searchQuery,
@@ -368,36 +382,88 @@ private fun NetworkMonitorTab(
                 placeholder = { Text("تصفية الروابط أو النطاق…", style = MaterialTheme.typography.bodySmall) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
                 textStyle = MonoSmallStyle,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("network_search_input")
             )
             IconButton(
+                onClick = {
+                    val summary = UrlUtils.formatNetworkLogsSummary(filtered)
+                    if (summary.isNotBlank()) {
+                        clipboard.setText(AnnotatedString(summary))
+                        onCopyMessage("تم نسخ ${filtered.size} اتصال إلى الحافظة")
+                    }
+                },
+                enabled = filtered.isNotEmpty(),
+                modifier = Modifier.size(40.dp).testTag("devtools_copy_all_network_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = "نسخ جميع اتصالات الشبكة",
+                    tint = if (filtered.isNotEmpty()) DevCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = {
+                    val harJson = UrlUtils.buildHarExportJson(filtered)
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_SUBJECT, "Vulpis Dev HAR 1.2 Export (${filtered.size} requests)")
+                        putExtra(Intent.EXTRA_TEXT, harJson)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "تصدير ومشاركة ملف HAR"))
+                },
+                enabled = filtered.isNotEmpty(),
+                modifier = Modifier.size(40.dp).testTag("devtools_export_har_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = "تصدير HAR 1.2 ومشاركته",
+                    tint = if (filtered.isNotEmpty()) Status2xx else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = onOpenApiComposer,
+                modifier = Modifier.size(40.dp).testTag("devtools_api_composer_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Api,
+                    contentDescription = "فتح مختبر طلبات API",
+                    tint = DevCyan,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            IconButton(
                 onClick = onCaptureViaOkHttp,
-                modifier = Modifier.testTag("network_okhttp_capture_btn")
+                modifier = Modifier.size(40.dp).testTag("network_okhttp_capture_btn")
             ) {
                 Icon(
                     imageVector = Icons.Default.NetworkPing,
                     contentDescription = "التقاط فحص HTTP عبر OkHttp وحفظه في Room",
-                    tint = DevCyan
+                    tint = DevCyan,
+                    modifier = Modifier.size(19.dp)
                 )
             }
             IconButton(
                 onClick = onOpenFullLogsScreen,
-                modifier = Modifier.testTag("network_open_full_screen_btn")
+                modifier = Modifier.size(40.dp).testTag("network_open_full_screen_btn")
             ) {
                 Icon(
                     imageVector = Icons.Default.OpenInFull,
                     contentDescription = "فتح شاشة سجل اتصالات الشبكة الكاملة",
-                    tint = EmberOrange
+                    tint = EmberOrange,
+                    modifier = Modifier.size(18.dp)
                 )
             }
             IconButton(
                 onClick = onClear,
-                modifier = Modifier.testTag("network_clear_btn")
+                modifier = Modifier.size(40.dp).testTag("network_clear_btn")
             ) {
-                Icon(Icons.Default.DeleteSweep, contentDescription = "مسح سجل الشبكة")
+                Icon(Icons.Default.DeleteSweep, contentDescription = "مسح سجل الشبكة", modifier = Modifier.size(19.dp))
             }
         }
 
@@ -486,8 +552,15 @@ private fun NetworkMonitorTab(
                 contentPadding = PaddingValues(vertical = 4.dp)
             ) {
                 items(filtered, key = { it.id }) { log ->
-                    NetworkLogRow(log = log, onClick = { onInspectRequest(log.id) })
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    NetworkLogRow(
+                        log = log,
+                        onClick = { onInspectRequest(log.id) },
+                        onCopy = {
+                            clipboard.setText(AnnotatedString(UrlUtils.formatNetworkLogAsText(log)))
+                            onCopyMessage("تم نسخ تفاصيل الاتصال إلى الحافظة")
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
                 }
             }
         }
@@ -497,7 +570,8 @@ private fun NetworkMonitorTab(
 @Composable
 private fun NetworkLogRow(
     log: NetworkRequestLog,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onCopy: () -> Unit
 ) {
     val statusColor = when {
         log.isBlocked -> StatusBlocked
@@ -519,13 +593,13 @@ private fun NetworkLogRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onClick)
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Status badge
             Surface(
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = statusColor.copy(alpha = 0.18f),
                 border = androidx.compose.foundation.BorderStroke(1.dp, statusColor.copy(alpha = 0.6f))
             ) {
@@ -601,6 +675,21 @@ private fun NetworkLogRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+
+            // 1-tap Copy Connection Text button
+            IconButton(
+                onClick = onCopy,
+                modifier = Modifier
+                    .size(36.dp)
+                    .testTag("network_row_copy_${log.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = "نسخ نص الاتصال",
+                    tint = DevCyan,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }
@@ -609,9 +698,11 @@ private fun NetworkLogRow(
 private fun ConsoleTab(
     logs: List<ConsoleLogEntry>,
     onRunCommand: (String) -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    onCopyMessage: (String) -> Unit
 ) {
     var commandInput by remember { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -650,6 +741,19 @@ private fun ConsoleTab(
                 modifier = Modifier.testTag("console_run_btn")
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = "تنفيذ كود JavaScript", tint = DevCyan)
+            }
+            IconButton(
+                onClick = {
+                    val allText = logs.joinToString("\n") { "[${it.severity}] ${it.message}" }
+                    if (allText.isNotBlank()) {
+                        clipboard.setText(AnnotatedString(allText))
+                        onCopyMessage("تم نسخ سجل الطرفية بالكامل")
+                    }
+                },
+                enabled = logs.isNotEmpty(),
+                modifier = Modifier.testTag("console_copy_all_btn")
+            ) {
+                Icon(Icons.Default.ContentCopy, contentDescription = "نسخ سجل الطرفية", tint = DevCyan)
             }
             IconButton(
                 onClick = onClear,
@@ -695,25 +799,42 @@ private fun ConsoleTab(
                             ConsoleSeverity.LOG -> "•"
                         }
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = color.copy(alpha = 0.08f)
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(text = prefix, style = MonoCodeStyle, color = color)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = entry.message, style = MonoCodeStyle, color = color)
-                                    if (entry.source.isNotBlank()) {
-                                        Text(
-                                            text = if (entry.lineNumber > 0) "${entry.source}:${entry.lineNumber}" else entry.source,
-                                            style = MonoSmallStyle,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                SelectionContainer(modifier = Modifier.weight(1f)) {
+                                    Column {
+                                        Text(text = entry.message, style = MonoCodeStyle, color = color)
+                                        if (entry.source.isNotBlank()) {
+                                            Text(
+                                                text = if (entry.lineNumber > 0) "${entry.source}:${entry.lineNumber}" else entry.source,
+                                                style = MonoSmallStyle,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(entry.message))
+                                        onCopyMessage("تم نسخ سطر الطرفية")
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = "نسخ السطر",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp)
+                                    )
                                 }
                             }
                         }
@@ -862,8 +983,10 @@ private fun ElementsTab(
 private fun StorageAndSecurityTab(
     activeTab: BrowserTab,
     storage: StorageSnapshot?,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onCopyMessage: (String) -> Unit
 ) {
+    val clipboard = LocalClipboardManager.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -872,48 +995,71 @@ private fun StorageAndSecurityTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // TLS / Security Audit Card
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = androidx.compose.foundation.BorderStroke(
-                1.dp,
-                if (activeTab.isSecure) Status2xx.copy(alpha = 0.5f) else Status4xx.copy(alpha = 0.6f)
-            )
+        GlassSurface(
+            shape = RoundedCornerShape(18.dp),
+            accentColor = if (activeTab.isSecure) Status2xx else Status4xx,
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = if (activeTab.isSecure) Icons.Default.Lock else Icons.Default.LockOpen,
-                        contentDescription = null,
-                        tint = if (activeTab.isSecure) Status2xx else Status4xx
-                    )
-                    Text(
-                        text = if (activeTab.isSecure) "اتصال مشفر عبر HTTPS / TLS" else "تحذير: اتصال HTTP غير مشفر",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (activeTab.isSecure) Status2xx else Status4xx
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (activeTab.isSecure) Icons.Default.Lock else Icons.Default.LockOpen,
+                            contentDescription = null,
+                            tint = if (activeTab.isSecure) Status2xx else Status4xx
+                        )
+                        Text(
+                            text = if (activeTab.isSecure) "اتصال مشفر عبر HTTPS / TLS" else "تحذير: اتصال HTTP غير مشفر",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (activeTab.isSecure) Status2xx else Status4xx
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val certSummary = buildString {
+                                appendLine("URL: ${activeTab.url}")
+                                appendLine("HTTPS: ${activeTab.isSecure}")
+                                if (activeTab.tlsIssuedTo.isNotBlank()) appendLine("Issued To: ${activeTab.tlsIssuedTo}")
+                                if (activeTab.tlsIssuedBy.isNotBlank()) appendLine("Issued By: ${activeTab.tlsIssuedBy}")
+                                if (activeTab.tlsValidUntil.isNotBlank()) appendLine("Valid Until: ${activeTab.tlsValidUntil}")
+                            }.trim()
+                            clipboard.setText(AnnotatedString(certSummary))
+                            onCopyMessage("تم نسخ معلومات شهادة الأمان")
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "نسخ الشهادة", tint = DevCyan, modifier = Modifier.size(16.dp))
+                    }
                 }
                 if (activeTab.tlsIssuedTo.isNotBlank() || activeTab.tlsIssuedBy.isNotBlank()) {
-                    Text(
-                        text = "الشهادة صادرة لـ: ${activeTab.tlsIssuedTo.ifBlank { "—" }}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        text = "جهة الإصدار (CA): ${activeTab.tlsIssuedBy.ifBlank { "—" }}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    if (activeTab.tlsValidUntil.isNotBlank()) {
-                        Text(
-                            text = "صالحة حتى: ${activeTab.tlsValidUntil}",
-                            style = MonoSmallStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "الشهادة صادرة لـ: ${activeTab.tlsIssuedTo.ifBlank { "—" }}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                text = "جهة الإصدار (CA): ${activeTab.tlsIssuedBy.ifBlank { "—" }}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (activeTab.tlsValidUntil.isNotBlank()) {
+                                Text(
+                                    text = "صالحة حتى: ${activeTab.tlsValidUntil}",
+                                    style = MonoSmallStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }

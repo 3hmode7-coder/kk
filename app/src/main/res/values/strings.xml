@@ -30,4 +30,19 @@
     <string name="cd_extensions_button">إدارة الإضافات</string>
     <string name="cd_tabs_button">عرض التبويبات المفتوحة</string>
     <string name="cd_menu_button">القائمة والإعدادات</string>
+    <string name="cd_sidebar_toggle">توسيع أو طي الشريط الجانبي</string>
+    <string name="cd_sidebar_visibility">إظهار أو إخفاء الشريط الجانبي</string>
+    <string name="action_copy_url">نسخ الرابط</string>
+    <string name="action_copy_text">نسخ النص الكامل</string>
+    <string name="action_copy_all">نسخ جميع الاتصالات</string>
+    <string name="action_network_db">سجل الشبكة</string>
+    <string name="action_desktop_mode">سطح المكتب</string>
+    <string name="action_bookmark_page">المفضلة</string>
+    <string name="action_api_composer">مختبر API</string>
+    <string name="action_find_in_page">بحث بالصفحة</string>
+    <string name="action_share_url">مشاركة الرابط</string>
+    <string name="action_export_har">تصدير HAR</string>
+    <string name="action_edit_replay">تعديل وإعادة إرسال</string>
+    <string name="action_zoom_in">تكبير الخط</string>
+    <string name="action_zoom_out">تصغير الخط</string>
 </resources>

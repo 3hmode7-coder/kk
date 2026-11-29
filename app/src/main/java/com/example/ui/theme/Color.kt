@@ -2,44 +2,46 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Firefox Developer Edition-inspired Midnight Studio palette
-val SlateAbyss = Color(0xFF0C0E17)
-val SlateSurface = Color(0xFF131624)
-val SlateSurfaceVariant = Color(0xFF1B2034)
-val SlateElevated = Color(0xFF232942)
-val SlateOutline = Color(0xFF2F3756)
+// iOS Liquid Crystal & Obsidian Glass Palette
+val SlateAbyss = Color(0xFF070A12)
+val SlateSurface = Color(0xFF111625)
+val SlateSurfaceVariant = Color(0xFF192136)
+val SlateElevated = Color(0xFF212B45)
+val SlateOutline = Color(0xFF334162)
 
-val EmberOrange = Color(0xFFFF6B35)
-val EmberOrangeDark = Color(0xFFD94E1F)
-val EmberOrangeContainer = Color(0xFF3E1F14)
+// Luminous iOS-inspired vibrant semantic accents
+val EmberOrange = Color(0xFFFF6B3D)
+val EmberOrangeDark = Color(0xFFE05224)
+val EmberOrangeContainer = Color(0xFF3D1D14)
 
-val DevCyan = Color(0xFF00D4FF)
-val DevCyanContainer = Color(0xFF0A2E3B)
+val DevCyan = Color(0xFF38BDF8)
+val DevCyanDeep = Color(0xFF0A84FF)
+val DevCyanContainer = Color(0xFF0B2A42)
 
-val PrivateViolet = Color(0xFFA855F7)
-val PrivateVioletContainer = Color(0xFF2E1647)
+val PrivateViolet = Color(0xFFBF5AF2)
+val PrivateVioletContainer = Color(0xFF2F1746)
 
-val TextPrimaryDark = Color(0xFFF1F5F9)
-val TextSecondaryDark = Color(0xFF94A3B8)
+val TextPrimaryDark = Color(0xFFF8FAFC)
+val TextSecondaryDark = Color(0xFFA3B3CC)
 
-// Light Studio palette
-val LightCanvas = Color(0xFFF6F8FC)
+// Daylight Frosted Pearl Light Palette (iPhone iOS Light Glass)
+val LightCanvas = Color(0xFFEEF3FA)
 val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceVariant = Color(0xFFEAEFF8)
-val LightOutline = Color(0xFFCBD5E1)
-val TextPrimaryLight = Color(0xFF0F172A)
-val TextSecondaryLight = Color(0xFF475569)
+val LightSurfaceVariant = Color(0xFFE3EBF7)
+val LightOutline = Color(0xFFC5D2E6)
+val TextPrimaryLight = Color(0xFF0B1324)
+val TextSecondaryLight = Color(0xFF4B5C78)
 
-// Semantic HTTP / DevTools Telemetry Colors
-val Status2xx = Color(0xFF22C55E)
-val Status3xx = Color(0xFF38BDF8)
-val Status4xx = Color(0xFFF59E0B)
-val Status5xx = Color(0xFFEF4444)
-val StatusBlocked = Color(0xFFEC4899)
-val StatusPending = Color(0xFF94A3B8)
+// Semantic HTTP / DevTools Telemetry Colors (Apple System Vibrant Tints)
+val Status2xx = Color(0xFF30D158)
+val Status3xx = Color(0xFF64D2FF)
+val Status4xx = Color(0xFFFFD60A)
+val Status5xx = Color(0xFFFF453A)
+val StatusBlocked = Color(0xFFFF375F)
+val StatusPending = Color(0xFF98A6BE)
 
-val ConsoleError = Color(0xFFF87171)
-val ConsoleWarn = Color(0xFFFBBF24)
-val ConsoleInfo = Color(0xFF38BDF8)
-val ConsoleLog = Color(0xFFCBD5E1)
-val ConsoleCommand = Color(0xFF00D4FF)
+val ConsoleError = Color(0xFFFF6961)
+val ConsoleWarn = Color(0xFFFFD426)
+val ConsoleInfo = Color(0xFF64D2FF)
+val ConsoleLog = Color(0xFFD6E0F0)
+val ConsoleCommand = Color(0xFF38BDF8)

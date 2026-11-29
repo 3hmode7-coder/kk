@@ -12,14 +12,17 @@ import com.example.data.BrowserSettings
 import com.example.data.HistoryEntity
 import com.example.data.VulpisDatabase
 import com.example.engine.ActiveOverlay
+import com.example.engine.ApiComposerDraft
 import com.example.engine.BrowserTab
 import com.example.engine.ConsoleLogEntry
 import com.example.engine.ConsoleSeverity
 import com.example.engine.DevToolsDockState
 import com.example.engine.DevToolsTab
 import com.example.engine.DomSummary
+import com.example.engine.FindInPageState
 import com.example.engine.HOME_URL
 import com.example.engine.NetworkFilter
+import com.example.engine.NetworkProbeResult
 import com.example.engine.NetworkProbeService
 import com.example.engine.NetworkRequestLog
 import com.example.engine.NetworkTrafficInterceptor
@@ -138,6 +141,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private val _domByTab = MutableStateFlow<Map<String, DomSummary>>(emptyMap())
     val domByTab: StateFlow<Map<String, DomSummary>> = _domByTab.asStateFlow()
+
+    private val _findInPageState = MutableStateFlow(FindInPageState())
+    val findInPageState: StateFlow<FindInPageState> = _findInPageState.asStateFlow()
+
+    private val _apiComposerDraft = MutableStateFlow(ApiComposerDraft())
+    val apiComposerDraft: StateFlow<ApiComposerDraft> = _apiComposerDraft.asStateFlow()
+
+    private val _apiComposerResult = MutableStateFlow<NetworkProbeResult?>(null)
+    val apiComposerResult: StateFlow<NetworkProbeResult?> = _apiComposerResult.asStateFlow()
+
+    private val _isExecutingApiRequest = MutableStateFlow(false)
+    val isExecutingApiRequest: StateFlow<Boolean> = _isExecutingApiRequest.asStateFlow()
 
     private val _snackbarMessage = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarMessage: SharedFlow<String> = _snackbarMessage.asSharedFlow()
@@ -271,6 +286,137 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             _webCommands.tryEmit(WebViewCommand.Reload(tab.id))
         }
         emitSnackbar(if (next) "تم تفعيل عرض سطح المكتب (Firefox Desktop)" else "تم العودة لعرض الهاتف")
+    }
+
+    fun adjustTextZoom(delta: Int) {
+        val tab = activeTab()
+        val nextZoom = (tab.textZoom + delta).coerceIn(75, 160)
+        updateTab(tab.id) { it.copy(textZoom = nextZoom) }
+        _webCommands.tryEmit(WebViewCommand.SetTextZoom(tab.id, nextZoom))
+        emitSnackbar("حجم خط الصفحة: $nextZoom%")
+    }
+
+    fun openFindInPage() {
+        val tab = activeTab()
+        if (tab.isHome) {
+            emitSnackbar("افتح صفحة ويب أولاً لاستخدام البحث داخل الصفحة")
+            return
+        }
+        _findInPageState.update { it.copy(isOpen = true) }
+    }
+
+    fun closeFindInPage() {
+        val tab = activeTab()
+        _findInPageState.value = FindInPageState()
+        _webCommands.tryEmit(WebViewCommand.ClearFind(tab.id))
+    }
+
+    fun updateFindInPageQuery(query: String) {
+        val tab = activeTab()
+        _findInPageState.update { it.copy(query = query, activeMatchOrdinal = 0, numberOfMatches = 0) }
+        if (query.isBlank()) {
+            _webCommands.tryEmit(WebViewCommand.ClearFind(tab.id))
+        } else {
+            _webCommands.tryEmit(WebViewCommand.FindInPage(tab.id, query))
+        }
+    }
+
+    fun findNextInPage(forward: Boolean) {
+        val tab = activeTab()
+        if (_findInPageState.value.query.isNotBlank()) {
+            _webCommands.tryEmit(WebViewCommand.FindNext(tab.id, forward))
+        }
+    }
+
+    fun onFindMatchesUpdated(activeOrdinal: Int, numberOfMatches: Int) {
+        _findInPageState.update {
+            it.copy(
+                activeMatchOrdinal = if (numberOfMatches > 0) activeOrdinal + 1 else 0,
+                numberOfMatches = numberOfMatches
+            )
+        }
+    }
+
+    fun openApiComposer(fromRequest: NetworkRequestLog? = null) {
+        _selectedRequestId.value = null
+        _apiComposerResult.value = null
+        val tab = activeTab()
+        if (fromRequest != null) {
+            val headersText = fromRequest.requestHeaders.entries
+                .joinToString("\n") { (k, v) -> "$k: $v" }
+                .ifBlank { "Accept: application/json" }
+            _apiComposerDraft.value = ApiComposerDraft(
+                url = fromRequest.url,
+                method = fromRequest.method.ifBlank { "GET" },
+                headersText = headersText,
+                bodyText = fromRequest.requestBodyPreview
+            )
+        } else {
+            val suggestedUrl = if (!tab.isHome && tab.url.startsWith("http")) {
+                tab.url
+            } else {
+                _apiComposerDraft.value.url.ifBlank { "https://httpbin.org/get" }
+            }
+            _apiComposerDraft.update { it.copy(url = suggestedUrl) }
+        }
+        _activeOverlay.value = ActiveOverlay.API_COMPOSER
+    }
+
+    fun updateApiComposerDraft(transform: (ApiComposerDraft) -> ApiComposerDraft) {
+        _apiComposerDraft.update(transform)
+    }
+
+    fun sendComposedApiRequest() {
+        val draft = _apiComposerDraft.value
+        val normalizedUrl = UrlUtils.normalizeInputToSafeUrl(draft.url)
+        val tab = activeTab()
+        val headersMap = UrlUtils.parseHeadersText(draft.headersText)
+        viewModelScope.launch {
+            _isExecutingApiRequest.value = true
+            val result = probeService.executeCustomRequest(
+                url = normalizedUrl,
+                method = draft.method,
+                customHeaders = headersMap,
+                requestBody = draft.bodyText,
+                tabId = tab.id,
+                skipPersist = tab.isPrivate
+            )
+            _apiComposerResult.value = result
+            if (tab.isPrivate) {
+                val privateEntry = NetworkRequestLog(
+                    tabId = tab.id,
+                    url = normalizedUrl,
+                    host = UrlUtils.extractHost(normalizedUrl),
+                    path = UrlUtils.extractPath(normalizedUrl),
+                    method = draft.method.uppercase(Locale.US),
+                    resourceType = UrlUtils.classifyResourceType(normalizedUrl, result.mimeType, false),
+                    statusCode = result.statusCode,
+                    statusText = result.statusText,
+                    mimeType = result.mimeType,
+                    durationMs = result.durationMs,
+                    sizeBytes = result.sizeBytes,
+                    isHttps = normalizedUrl.startsWith("https://"),
+                    requestHeaders = headersMap,
+                    responseHeaders = result.responseHeaders,
+                    requestBodyPreview = draft.bodyText.take(2048),
+                    responseBodyPreview = result.bodyPreview,
+                    protocol = result.protocol,
+                    tlsVersion = result.tlsVersion,
+                    cipherSuite = result.cipherSuite,
+                    redirectCount = result.redirectCount,
+                    captureSource = "OKHTTP_INTERCEPTOR",
+                    isPersisted = false,
+                    isProbed = true,
+                    probeError = result.errorMessage
+                )
+                prependPrivateNetworkLog(privateEntry)
+            }
+            _isExecutingApiRequest.value = false
+            emitSnackbar(
+                if (result.errorMessage != null) "خطأ الطلب: ${result.errorMessage}"
+                else "تم الاستلام: ${result.statusCode} (${result.durationMs}ms) وحفظه في سجل الشبكة"
+            )
+        }
     }
 
     fun toggleDevTools() {

@@ -1,9 +1,14 @@
 package com.example.engine
 
 import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 object UrlUtils {
     private val ALLOWED_SCHEMES = setOf("http", "https")
@@ -153,5 +158,148 @@ object UrlUtils {
         val safeUrl = log.url.replace("'", "'\\''")
         sb.append(" \\\n  '").append(safeUrl).append("'")
         return sb.toString()
+    }
+
+    fun formatNetworkLogAsText(log: NetworkRequestLog): String {
+        val sb = StringBuilder()
+        val statusText = when {
+            log.isBlocked -> "BLOCKED (${log.blockedByRule.ifBlank { "Shield" }})"
+            log.statusCode != null && log.statusCode > 0 -> "${log.statusCode} ${log.statusText}".trim()
+            log.probeError != null -> "ERROR: ${log.probeError}"
+            else -> "PENDING"
+        }
+        sb.appendLine("${log.method} ${log.url}")
+        sb.appendLine("Status: $statusText")
+        sb.appendLine("Type: ${log.resourceType} | Source: ${log.captureSource}")
+        if (log.protocol.isNotBlank() || log.tlsVersion.isNotBlank()) {
+            sb.appendLine("Protocol: ${log.protocol.ifBlank { "-" }} | TLS: ${log.tlsVersion.ifBlank { "-" }}")
+        }
+        sb.appendLine("Duration: ${log.durationMs?.let { "${it} ms" } ?: "—"} | Size: ${formatBytes(log.sizeBytes)}")
+        if (log.requestHeaders.isNotEmpty()) {
+            sb.appendLine("\n--- Request Headers ---")
+            log.requestHeaders.forEach { (k, v) -> sb.appendLine("$k: $v") }
+        }
+        if (log.responseHeaders.isNotEmpty()) {
+            sb.appendLine("\n--- Response Headers ---")
+            log.responseHeaders.forEach { (k, v) -> sb.appendLine("$k: $v") }
+        }
+        if (log.requestBodyPreview.isNotBlank()) {
+            sb.appendLine("\n--- Request Body ---")
+            sb.appendLine(log.requestBodyPreview)
+        }
+        if (log.responseBodyPreview.isNotBlank()) {
+            sb.appendLine("\n--- Response Preview ---")
+            sb.appendLine(log.responseBodyPreview)
+        }
+        return sb.toString().trim()
+    }
+
+    fun formatNetworkLogsSummary(logs: List<NetworkRequestLog>): String {
+        if (logs.isEmpty()) return ""
+        return logs.joinToString(separator = "\n") { log ->
+            val status = when {
+                log.isBlocked -> "BLOCKED"
+                log.statusCode != null && log.statusCode > 0 -> log.statusCode.toString()
+                log.probeError != null -> "ERR"
+                else -> "REQ"
+            }
+            val duration = log.durationMs?.let { "${it}ms" } ?: "-"
+            val size = formatBytes(log.sizeBytes)
+            "[$status] ${log.method} ${log.url} ($duration | $size | ${log.resourceType})"
+        }
+    }
+
+    fun prettyPrintJsonIfPossible(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return raw
+        return runCatching {
+            when {
+                trimmed.startsWith("{") -> JSONObject(trimmed).toString(2)
+                trimmed.startsWith("[") -> JSONArray(trimmed).toString(2)
+                else -> raw
+            }
+        }.getOrDefault(raw)
+    }
+
+    fun parseHeadersText(raw: String): Map<String, String> {
+        val result = linkedMapOf<String, String>()
+        raw.lines().forEach { line ->
+            val idx = line.indexOf(':')
+            if (idx > 0) {
+                val key = line.substring(0, idx).trim()
+                val value = line.substring(idx + 1).trim()
+                if (key.isNotEmpty()) {
+                    result[key] = value
+                }
+            }
+        }
+        return result
+    }
+
+    fun buildHarExportJson(logs: List<NetworkRequestLog>): String {
+        val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val entries = JSONArray()
+        logs.forEach { log ->
+            val reqHeadersArr = JSONArray()
+            log.requestHeaders.forEach { (k, v) ->
+                reqHeadersArr.put(JSONObject().put("name", k).put("value", v))
+            }
+            val respHeadersArr = JSONArray()
+            log.responseHeaders.forEach { (k, v) ->
+                respHeadersArr.put(JSONObject().put("name", k).put("value", v))
+            }
+            val requestObj = JSONObject()
+                .put("method", log.method)
+                .put("url", log.url)
+                .put("httpVersion", log.protocol.ifBlank { "HTTP/1.1" })
+                .put("headers", reqHeadersArr)
+                .put("bodySize", log.requestBodyPreview.length)
+            if (log.requestBodyPreview.isNotBlank()) {
+                requestObj.put(
+                    "postData",
+                    JSONObject()
+                        .put("mimeType", log.requestHeaders["Content-Type"] ?: "text/plain")
+                        .put("text", log.requestBodyPreview)
+                )
+            }
+
+            val responseObj = JSONObject()
+                .put("status", log.statusCode ?: 0)
+                .put("statusText", log.statusText)
+                .put("httpVersion", log.protocol.ifBlank { "HTTP/1.1" })
+                .put("headers", respHeadersArr)
+                .put(
+                    "content",
+                    JSONObject()
+                        .put("size", log.sizeBytes ?: log.responseBodyPreview.length.toLong())
+                        .put("mimeType", log.mimeType.ifBlank { "application/octet-stream" })
+                        .put("text", log.responseBodyPreview)
+                )
+                .put("bodySize", log.sizeBytes ?: -1)
+
+            val entryObj = JSONObject()
+                .put("startedDateTime", isoFormat.format(Date(log.timestamp)))
+                .put("time", log.durationMs ?: 0L)
+                .put("request", requestObj)
+                .put("response", responseObj)
+                .put("comment", "source=${log.captureSource}; type=${log.resourceType}; blocked=${log.isBlocked}")
+            entries.put(entryObj)
+        }
+
+        val root = JSONObject().put(
+            "log",
+            JSONObject()
+                .put("version", "1.2")
+                .put(
+                    "creator",
+                    JSONObject()
+                        .put("name", "Vulpis Dev")
+                        .put("version", "1.0")
+                )
+                .put("entries", entries)
+        )
+        return root.toString(2)
     }
 }
