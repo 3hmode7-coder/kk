@@ -1,0 +1,6 @@
+{
+  "name": "Vulpis Dev",
+  "description": "متصفح أندرويد للمطورين مستوحى من إصدار فيرفكس للمطورين مع دعم الإضافات البرمجية، حجب المتتبعات، وأدوات مراقبة وتحليل اتصالات الشبكة وواجهة DevTools التفاعلية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
