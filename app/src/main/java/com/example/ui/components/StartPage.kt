@@ -24,26 +24,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.MonoSmallStyle
 import com.example.ui.theme.PrivateViolet
 import com.example.ui.theme.VulpisAmbientCanvas
 
 /**
- * Ultra-minimal Obsidian Black Glass home canvas without cluttered option cards.
- * All browser and developer actions remain one tap away via the floating glass orb.
+ * Ultra-minimal Liquid Glass home canvas adapting seamlessly to Dark & Light themes
+ * and multiple languages. All actions remain one tap away via the floating glass orb.
  */
 @Composable
 fun StartPage(
     isPrivateTab: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
     VulpisAmbientCanvas(
         isPrivateMode = isPrivateTab,
         modifier = modifier
@@ -60,27 +65,42 @@ fun StartPage(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Glossy Obsidian Emblem
+                // Glossy Liquid Glass Emblem (Obsidian Dark / Frosted Pearl Light)
                 Box(
                     modifier = Modifier
                         .size(74.dp)
                         .clip(CircleShape)
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.14f),
-                                    Color(0xFF0A0A0D)
-                                )
+                                colors = if (isDark) {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.14f),
+                                        Color(0xFF0A0A0D)
+                                    )
+                                } else {
+                                    listOf(
+                                        Color.White,
+                                        Color(0xFFE2E8F0)
+                                    )
+                                }
                             )
                         )
                         .border(
                             width = 1.2.dp,
                             brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.42f),
-                                    if (isPrivateTab) PrivateViolet.copy(alpha = 0.55f)
-                                    else Color.White.copy(alpha = 0.12f)
-                                )
+                                colors = if (isDark) {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.42f),
+                                        if (isPrivateTab) PrivateViolet.copy(alpha = 0.55f)
+                                        else Color.White.copy(alpha = 0.12f)
+                                    )
+                                } else {
+                                    listOf(
+                                        Color.White,
+                                        if (isPrivateTab) PrivateViolet.copy(alpha = 0.45f)
+                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+                                    )
+                                }
                             ),
                             shape = CircleShape
                         ),
@@ -99,16 +119,16 @@ fun StartPage(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = if (isPrivateTab) "التصفح الخاص" else stringResource(R.string.app_name),
+                        text = if (isPrivateTab) strings.startPageTitlePrivate else stringResource(R.string.app_name),
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center
                     )
                     Text(
                         text = if (isPrivateTab) {
-                            "جلسة خاصة بلا سجل"
+                            strings.startPageSubtitlePrivate
                         } else {
-                            "أدخل عنوان الموقع في الأعلى للبدء"
+                            strings.startPageSubtitleNormal
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -133,7 +153,7 @@ fun StartPage(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "الأدوات متاحة من الأيقونة العائمة",
+                            text = strings.startPageFloatingHint,
                             style = MonoSmallStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

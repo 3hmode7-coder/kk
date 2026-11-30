@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -63,6 +64,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.example.ui.i18n.LocalAppStrings
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -343,6 +345,10 @@ fun BrowserScreen(
                     onAdjustZoom = viewModel::adjustTextZoom,
                     onToggleBookmark = viewModel::toggleCurrentPageBookmark,
                     onToggleDesktop = viewModel::toggleDesktopModeForActiveTab,
+                    onToggleTheme = {
+                        val nextMode = if (settings.themeMode == "LIGHT") "DARK" else "LIGHT"
+                        viewModel.setThemeMode(nextMode)
+                    },
                     onOpenLibrary = { viewModel.setOverlay(ActiveOverlay.LIBRARY) },
                     onOpenSettings = { viewModel.setOverlay(ActiveOverlay.SETTINGS) }
                 )
@@ -385,6 +391,8 @@ fun BrowserScreen(
             ActiveOverlay.SETTINGS -> SettingsSheet(
                 settings = settings,
                 onDarkThemeChange = viewModel::setDarkTheme,
+                onThemeModeChange = viewModel::setThemeMode,
+                onLanguageChange = viewModel::setLanguageCode,
                 onDesktopDefaultChange = viewModel::setDefaultDesktopMode,
                 onAutoRecordNetworkChange = viewModel::setAutoRecordNetwork,
                 onJsEnabledChange = viewModel::setJavaScriptEnabled,
@@ -478,7 +486,7 @@ private fun CrystalFindInPageBar(
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (state.query.isEmpty()) {
                     Text(
-                        text = "ابحث داخل الصفحة…",
+                        text = LocalAppStrings.current.findInPageHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -546,21 +554,31 @@ private fun CrystalTopAddressBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Minimalist Obsidian Black Glass omnibox capsule
+                // Minimalist Liquid Glass omnibox capsule (Dark & Light adaptive)
+                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                val strings = LocalAppStrings.current
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.52f))
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = if (isDark) 0.52f else 0.78f))
                         .border(
                             width = 1.dp,
                             brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.22f),
-                                    if (activeTab.isPrivate) PrivateViolet.copy(alpha = 0.42f)
-                                    else Color.White.copy(alpha = 0.08f)
-                                )
+                                colors = if (isDark) {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.22f),
+                                        if (activeTab.isPrivate) PrivateViolet.copy(alpha = 0.42f)
+                                        else Color.White.copy(alpha = 0.08f)
+                                    )
+                                } else {
+                                    listOf(
+                                        Color.White,
+                                        if (activeTab.isPrivate) PrivateViolet.copy(alpha = 0.42f)
+                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                                    )
+                                }
                             ),
                             shape = RoundedCornerShape(18.dp)
                         )
@@ -612,7 +630,7 @@ private fun CrystalTopAddressBar(
                             ) {
                                 if (urlInput.isEmpty()) {
                                     Text(
-                                        text = stringResource(R.string.url_bar_hint),
+                                        text = strings.urlBarHint,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,

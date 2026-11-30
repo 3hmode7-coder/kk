@@ -571,7 +571,7 @@ private fun ConsoleLogRow(
         ConsoleSeverity.INFO -> ConsoleInfo
         ConsoleSeverity.COMMAND -> ConsoleCommand
         ConsoleSeverity.RESULT -> Status2xx
-        ConsoleSeverity.LOG -> ConsoleLog
+        ConsoleSeverity.LOG -> MaterialTheme.colorScheme.onSurface
     }
     val badgeLabel = when (entry.severity) {
         ConsoleSeverity.COMMAND -> "CMD"

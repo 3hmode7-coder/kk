@@ -119,6 +119,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import com.example.engine.SecurityAuditSnapshot
 import com.example.engine.SourceBundleSnapshot
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.PrivateViolet
 
 @Composable
@@ -207,8 +208,9 @@ fun DevToolsPanel(
                             .clip(CircleShape)
                             .background(if (isRecording) Status5xx else StatusPending)
                     )
+                    val strings = LocalAppStrings.current
                     Text(
-                        text = "أدوات المطور — DevTools",
+                        text = strings.devToolsTitle,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -264,11 +266,12 @@ fun DevToolsPanel(
             }
 
             // DevTools Tabs
+            val devStrings = LocalAppStrings.current
             ScrollableTabRow(
                 selectedTabIndex = DevToolsTab.entries.indexOf(selectedTab),
                 edgePadding = 8.dp,
                 containerColor = Color.Transparent,
-                contentColor = DevCyan
+                contentColor = MaterialTheme.colorScheme.secondary
             ) {
                 DevToolsTab.entries.forEach { tab ->
                     val badgeCount = when (tab) {
@@ -276,13 +279,14 @@ fun DevToolsPanel(
                         DevToolsTab.CONSOLE -> consoleLogs.size
                         else -> 0
                     }
+                    val tabTitle = devStrings.labelForDevToolsTab(tab)
                     Tab(
                         selected = tab == selectedTab,
                         onClick = { onSelectTab(tab) },
                         modifier = Modifier.testTag("devtools_tab_${tab.name.lowercase()}"),
                         text = {
                             Text(
-                                text = if (badgeCount > 0) "${tab.labelAr} ($badgeCount)" else tab.labelAr,
+                                text = if (badgeCount > 0) "$tabTitle ($badgeCount)" else tabTitle,
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }

@@ -1591,6 +1591,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     // --- Settings ---
 
     fun setDarkTheme(enabled: Boolean) = viewModelScope.launch { repository.setDarkTheme(enabled) }
+    fun setThemeMode(mode: String) = viewModelScope.launch { repository.setThemeMode(mode) }
+    fun setLanguageCode(code: String) = viewModelScope.launch { repository.setLanguageCode(code) }
     fun setDefaultDesktopMode(enabled: Boolean) {
         viewModelScope.launch { repository.setDefaultDesktopMode(enabled) }
         val tab = activeTab()

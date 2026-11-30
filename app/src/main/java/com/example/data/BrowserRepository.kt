@@ -156,6 +156,8 @@ class BrowserRepository(
     suspend fun deleteSession(id: Long) = savedSessionDao.deleteById(id)
 
     suspend fun setDarkTheme(enabled: Boolean) = preferences.setDarkTheme(enabled)
+    suspend fun setThemeMode(mode: String) = preferences.setThemeMode(mode)
+    suspend fun setLanguageCode(code: String) = preferences.setLanguageCode(code)
     suspend fun setDefaultDesktopMode(enabled: Boolean) = preferences.setDefaultDesktopMode(enabled)
     suspend fun setAutoRecordNetwork(enabled: Boolean) = preferences.setAutoRecordNetwork(enabled)
     suspend fun setJavaScriptEnabled(enabled: Boolean) = preferences.setJavaScriptEnabled(enabled)

@@ -12,6 +12,8 @@ private val Context.vulpisDataStore by preferencesDataStore(name = "vulpis_dev_p
 
 data class BrowserSettings(
     val isDarkTheme: Boolean = true,
+    val themeMode: String = "DARK",
+    val languageCode: String = "ar",
     val defaultDesktopMode: Boolean = false,
     val autoRecordNetwork: Boolean = true,
     val javaScriptEnabled: Boolean = true,
@@ -22,6 +24,8 @@ data class BrowserSettings(
 class BrowserPreferences(private val context: Context) {
     private object Keys {
         val DARK_THEME = booleanPreferencesKey("dark_theme")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val LANGUAGE_CODE = stringPreferencesKey("language_code")
         val DESKTOP_MODE = booleanPreferencesKey("default_desktop_mode")
         val AUTO_RECORD_NETWORK = booleanPreferencesKey("auto_record_network")
         val JS_ENABLED = booleanPreferencesKey("js_enabled")
@@ -30,8 +34,12 @@ class BrowserPreferences(private val context: Context) {
     }
 
     val settingsFlow: Flow<BrowserSettings> = context.vulpisDataStore.data.map { prefs ->
+        val legacyDark = prefs[Keys.DARK_THEME] ?: true
+        val resolvedThemeMode = prefs[Keys.THEME_MODE] ?: if (legacyDark) "DARK" else "LIGHT"
         BrowserSettings(
-            isDarkTheme = prefs[Keys.DARK_THEME] ?: true,
+            isDarkTheme = resolvedThemeMode != "LIGHT",
+            themeMode = resolvedThemeMode,
+            languageCode = prefs[Keys.LANGUAGE_CODE] ?: "ar",
             defaultDesktopMode = prefs[Keys.DESKTOP_MODE] ?: false,
             autoRecordNetwork = prefs[Keys.AUTO_RECORD_NETWORK] ?: true,
             javaScriptEnabled = prefs[Keys.JS_ENABLED] ?: true,
@@ -41,7 +49,30 @@ class BrowserPreferences(private val context: Context) {
     }
 
     suspend fun setDarkTheme(enabled: Boolean) {
-        context.vulpisDataStore.edit { it[Keys.DARK_THEME] = enabled }
+        context.vulpisDataStore.edit {
+            it[Keys.DARK_THEME] = enabled
+            it[Keys.THEME_MODE] = if (enabled) "DARK" else "LIGHT"
+        }
+    }
+
+    suspend fun setThemeMode(mode: String) {
+        val normalized = when (mode.uppercase()) {
+            "LIGHT" -> "LIGHT"
+            "SYSTEM" -> "SYSTEM"
+            else -> "DARK"
+        }
+        context.vulpisDataStore.edit {
+            it[Keys.THEME_MODE] = normalized
+            if (normalized != "SYSTEM") {
+                it[Keys.DARK_THEME] = normalized == "DARK"
+            }
+        }
+    }
+
+    suspend fun setLanguageCode(code: String) {
+        context.vulpisDataStore.edit {
+            it[Keys.LANGUAGE_CODE] = code.lowercase()
+        }
     }
 
     suspend fun setDefaultDesktopMode(enabled: Boolean) {

@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,16 +22,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +65,9 @@ import com.example.data.BookmarkEntity
 import com.example.data.BrowserSettings
 import com.example.data.HistoryEntity
 import com.example.engine.BrowserTab
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.AppThemeMode
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DevCyan
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.MonoSmallStyle
@@ -377,6 +386,8 @@ private fun LibraryItemRow(
 fun SettingsSheet(
     settings: BrowserSettings,
     onDarkThemeChange: (Boolean) -> Unit,
+    onThemeModeChange: (String) -> Unit,
+    onLanguageChange: (String) -> Unit,
     onDesktopDefaultChange: (Boolean) -> Unit,
     onAutoRecordNetworkChange: (Boolean) -> Unit,
     onJsEnabledChange: (Boolean) -> Unit,
@@ -385,7 +396,11 @@ fun SettingsSheet(
     onClearAllData: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val currentThemeMode = AppThemeMode.fromCode(settings.themeMode)
+    val currentLanguage = AppLanguage.fromCode(settings.languageCode)
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -399,44 +414,131 @@ fun SettingsSheet(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("إعدادات المتصفح والمطور", style = MaterialTheme.typography.titleLarge)
+            Text(strings.settingsTitle, style = MaterialTheme.typography.titleLarge)
+
+            // Appearance: Dark / Light / System
+            Text(
+                text = strings.themeModeSectionTitle,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val modes = listOf(
+                    Triple(AppThemeMode.DARK, strings.themeDarkLabel, Icons.Default.DarkMode),
+                    Triple(AppThemeMode.LIGHT, strings.themeLightLabel, Icons.Default.LightMode),
+                    Triple(AppThemeMode.SYSTEM, strings.themeSystemLabel, Icons.Default.BrightnessAuto)
+                )
+                modes.forEach { (mode, label, icon) ->
+                    val selected = currentThemeMode == mode
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            onThemeModeChange(mode.code)
+                            if (mode != AppThemeMode.SYSTEM) {
+                                onDarkThemeChange(mode == AppThemeMode.DARK)
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
+                            selectedLabelColor = MaterialTheme.colorScheme.secondary,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.secondary
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_theme_${mode.code.lowercase()}")
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+            // Multi-Language Picker (Arabic, English, French, Spanish, German, Turkish)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Language,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = strings.languageSectionTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppLanguage.entries.forEach { lang ->
+                    val selected = currentLanguage == lang
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onLanguageChange(lang.code) },
+                        label = { Text(lang.nativeName, style = MaterialTheme.typography.labelLarge) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier.testTag("settings_lang_${lang.code}")
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 
             SettingsToggleRow(
-                title = "الوضع الداكن (Developer Studio)",
-                subtitle = "واجهة داكنة مستوحاة من إصدار فيرفكس للمطورين",
-                checked = settings.isDarkTheme,
-                onCheckedChange = onDarkThemeChange
-            )
-            SettingsToggleRow(
-                title = "درع حجب المتتبعات العام",
-                subtitle = "تفعيل فلترة طلبات الإعلانات والتتبع على مستوى الشبكة",
+                title = strings.settingTrackerShieldTitle,
+                subtitle = strings.settingTrackerShieldSubtitle,
                 checked = settings.trackerShieldEnabled,
                 onCheckedChange = onTrackerShieldChange
             )
             SettingsToggleRow(
-                title = "التسجيل التلقائي لاتصالات الشبكة",
-                subtitle = "رصد جميع طلبات HTTP/XHR في لوحة DevTools تلقائياً",
+                title = strings.settingAutoRecordTitle,
+                subtitle = strings.settingAutoRecordSubtitle,
                 checked = settings.autoRecordNetwork,
                 onCheckedChange = onAutoRecordNetworkChange
             )
             SettingsToggleRow(
-                title = "وضع سطح المكتب افتراضياً",
-                subtitle = "طلب نسخ Desktop للمواقع في التبويبات الجديدة",
+                title = strings.settingDefaultDesktopTitle,
+                subtitle = strings.settingDefaultDesktopSubtitle,
                 checked = settings.defaultDesktopMode,
                 onCheckedChange = onDesktopDefaultChange
             )
             SettingsToggleRow(
-                title = "تفعيل JavaScript",
-                subtitle = "مطلوب لتشغيل المواقع الحديثة والإضافات البرمجية",
+                title = strings.settingJsTitle,
+                subtitle = strings.settingJsSubtitle,
                 checked = settings.javaScriptEnabled,
                 onCheckedChange = onJsEnabledChange
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 
-            Text("هوية المتصفح (User-Agent)", style = MaterialTheme.typography.titleSmall, color = DevCyan)
+            Text(
+                text = strings.settingUserAgentTitle,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val presets = listOf(
@@ -462,7 +564,7 @@ fun SettingsSheet(
             ) {
                 Icon(Icons.Default.DeleteForever, contentDescription = null, tint = Status5xx)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("مسح الكاش وملفات Cookies وسجل التصفح", color = Status5xx)
+                Text(strings.settingClearAllData, color = Status5xx)
             }
 
             Spacer(modifier = Modifier.height(16.dp))

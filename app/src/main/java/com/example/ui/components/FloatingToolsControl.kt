@@ -42,11 +42,13 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -73,6 +75,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -81,6 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.engine.BrowserTab
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DevCyan
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.GlassSurface
@@ -120,6 +124,7 @@ fun FloatingToolsOverlay(
     onAdjustZoom: (Int) -> Unit,
     onToggleBookmark: () -> Unit,
     onToggleDesktop: () -> Unit,
+    onToggleTheme: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -189,6 +194,7 @@ fun FloatingToolsOverlay(
                 onAdjustZoom = onAdjustZoom,
                 onToggleBookmark = { onToggleBookmark(); onDismiss() },
                 onToggleDesktop = { onToggleDesktop(); onDismiss() },
+                onToggleTheme = onToggleTheme,
                 onOpenLibrary = { onOpenLibrary(); onDismiss() },
                 onOpenSettings = { onOpenSettings(); onDismiss() }
             )
@@ -218,11 +224,11 @@ private fun FloatingToolsOrb(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val accent = when {
-        isOpen -> Color.White
         isPrivate -> PrivateViolet
-        devToolsOpen -> Color.White
-        else -> Color.White
+        isDark -> Color.White
+        else -> MaterialTheme.colorScheme.onSurface
     }
     val rotation by animateFloatAsState(
         targetValue = if (isOpen) 90f else 0f,
@@ -241,29 +247,45 @@ private fun FloatingToolsOrb(
             modifier = Modifier
                 .size(58.dp)
                 .shadow(
-                    elevation = 16.dp,
+                    elevation = if (isDark) 16.dp else 10.dp,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = 0.75f),
-                    spotColor = Color.Black.copy(alpha = 0.85f)
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.75f else 0.18f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.85f else 0.22f)
                 )
                 .clip(CircleShape)
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xEB222228),
-                            Color(0xE60C0C10),
-                            Color(0xF2040406)
-                        )
+                        colors = if (isDark) {
+                            listOf(
+                                Color(0xEB222228),
+                                Color(0xE60C0C10),
+                                Color(0xF2040406)
+                            )
+                        } else {
+                            listOf(
+                                Color(0xF8FFFFFF),
+                                Color(0xF0EEF3FA),
+                                Color(0xEBE2E8F0)
+                            )
+                        }
                     )
                 )
                 .border(
                     width = 1.2.dp,
                     brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.55f),
-                            if (isPrivate) PrivateViolet.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f),
-                            Color.White.copy(alpha = 0.08f)
-                        )
+                        colors = if (isDark) {
+                            listOf(
+                                Color.White.copy(alpha = 0.55f),
+                                if (isPrivate) PrivateViolet.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f),
+                                Color.White.copy(alpha = 0.08f)
+                            )
+                        } else {
+                            listOf(
+                                Color.White,
+                                if (isPrivate) PrivateViolet.copy(alpha = 0.48f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            )
+                        }
                     ),
                     shape = CircleShape
                 )
@@ -278,7 +300,7 @@ private fun FloatingToolsOrb(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.18f),
+                                Color.White.copy(alpha = if (isDark) 0.18f else 0.65f),
                                 Color.Transparent,
                                 Color.Transparent
                             )
@@ -343,9 +365,12 @@ private fun FloatingToolsMenuCard(
     onAdjustZoom: (Int) -> Unit,
     onToggleBookmark: () -> Unit,
     onToggleDesktop: () -> Unit,
+    onToggleTheme: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val accent = if (activeTab.isPrivate) PrivateViolet else null
 
     GlassSurface(
@@ -365,41 +390,61 @@ private fun FloatingToolsMenuCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header
+            // Header with quick 1-tap Dark/Light toggle & Close
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.floating_tools_title),
+                        text = strings.floatingToolsTitle,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (activeTab.isHome) "الصفحة الرئيسية" else activeTab.title.ifBlank { activeTab.url },
+                        text = if (activeTab.isHome) strings.homePageLabel else activeTab.title.ifBlank { activeTab.url },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 240.dp)
+                        modifier = Modifier.widthIn(max = 220.dp)
                     )
                 }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                        .testTag("floating_menu_close_btn")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.action_close),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    IconButton(
+                        onClick = onToggleTheme,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                            .testTag("floating_theme_toggle_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
+                            contentDescription = strings.toggleThemeContentDesc,
+                            tint = if (isDark) EmberOrange else MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                            .testTag("floating_menu_close_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.actionClose,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
@@ -410,7 +455,7 @@ private fun FloatingToolsMenuCard(
             ) {
                 QuickNavChip(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    label = stringResource(R.string.action_back),
+                    label = strings.actionBack,
                     enabled = activeTab.canGoBack || !activeTab.isHome,
                     accentColor = MaterialTheme.colorScheme.onSurface,
                     onClick = onBack,
@@ -419,7 +464,7 @@ private fun FloatingToolsMenuCard(
                 )
                 QuickNavChip(
                     icon = Icons.AutoMirrored.Filled.ArrowForward,
-                    label = stringResource(R.string.action_forward),
+                    label = strings.actionForward,
                     enabled = activeTab.canGoForward,
                     accentColor = MaterialTheme.colorScheme.onSurface,
                     onClick = onForward,
@@ -428,7 +473,7 @@ private fun FloatingToolsMenuCard(
                 )
                 QuickNavChip(
                     icon = if (activeTab.isLoading) Icons.Default.Close else Icons.Default.Refresh,
-                    label = if (activeTab.isLoading) stringResource(R.string.action_stop) else stringResource(R.string.action_reload),
+                    label = if (activeTab.isLoading) strings.actionStop else strings.actionReload,
                     enabled = !activeTab.isHome,
                     accentColor = DevCyan,
                     onClick = onReloadOrStop,
@@ -437,7 +482,7 @@ private fun FloatingToolsMenuCard(
                 )
                 QuickNavChip(
                     icon = Icons.Default.Home,
-                    label = stringResource(R.string.action_home),
+                    label = strings.actionHome,
                     enabled = true,
                     active = activeTab.isHome,
                     accentColor = EmberOrange,
@@ -450,7 +495,7 @@ private fun FloatingToolsMenuCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.24f))
 
             // Section 1: Developer Tools
-            FloatingSectionHeader("أدوات المطور")
+            FloatingSectionHeader(strings.sectionDevTools)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -458,7 +503,7 @@ private fun FloatingToolsMenuCard(
             ) {
                 FloatingActionTile(
                     icon = Icons.Default.DeveloperMode,
-                    label = stringResource(R.string.devtools_title),
+                    label = strings.devToolsTitle,
                     accentColor = DevCyan,
                     active = devToolsOpen,
                     badgeText = if (capturedRequestsCount > 0) capturedRequestsCount.coerceAtMost(99).toString() else null,
@@ -468,7 +513,7 @@ private fun FloatingToolsMenuCard(
                 )
                 FloatingActionTile(
                     icon = Icons.Default.Storage,
-                    label = stringResource(R.string.action_network_db),
+                    label = strings.actionNetworkDb,
                     accentColor = Status2xx,
                     onClick = onOpenNetworkLogs,
                     testTag = "sidebar_network_db_btn",
@@ -482,7 +527,7 @@ private fun FloatingToolsMenuCard(
             ) {
                 FloatingActionTile(
                     icon = Icons.Default.Api,
-                    label = stringResource(R.string.action_api_composer),
+                    label = strings.actionApiComposer,
                     accentColor = PrivateViolet,
                     onClick = onOpenApiComposer,
                     testTag = "sidebar_api_composer_btn",
@@ -490,7 +535,7 @@ private fun FloatingToolsMenuCard(
                 )
                 FloatingActionTile(
                     icon = Icons.Default.Extension,
-                    label = stringResource(R.string.extensions_title),
+                    label = strings.extensionsTitle,
                     accentColor = EmberOrange,
                     badgeText = if (activeExtensionsCount > 0) activeExtensionsCount.toString() else null,
                     onClick = onOpenExtensions,
@@ -502,7 +547,7 @@ private fun FloatingToolsMenuCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.24f))
 
             // Section 2: Browser Management & Page Controls
-            FloatingSectionHeader("المتصفح والصفحة")
+            FloatingSectionHeader(strings.sectionBrowserPage)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -510,7 +555,7 @@ private fun FloatingToolsMenuCard(
             ) {
                 FloatingActionTile(
                     icon = Icons.Default.Apps,
-                    label = stringResource(R.string.tabs_title),
+                    label = strings.tabsTitle,
                     accentColor = if (activeTab.isPrivate) PrivateViolet else DevCyan,
                     badgeText = tabCount.toString(),
                     onClick = onOpenTabs,
@@ -519,7 +564,7 @@ private fun FloatingToolsMenuCard(
                 )
                 FloatingActionTile(
                     icon = Icons.Default.Add,
-                    label = stringResource(R.string.action_new_tab),
+                    label = strings.actionNewTab,
                     accentColor = DevCyan,
                     onClick = onNewTab,
                     testTag = "sidebar_new_tab_btn",
@@ -533,7 +578,7 @@ private fun FloatingToolsMenuCard(
             ) {
                 FloatingActionTile(
                     icon = Icons.Default.Download,
-                    label = stringResource(R.string.action_downloads_permissions),
+                    label = strings.actionDownloadsPermissions,
                     accentColor = Color(0xFF60A5FA),
                     badgeText = if (downloadsCount > 0) downloadsCount.coerceAtMost(99).toString() else null,
                     onClick = onOpenBrowserManager,
@@ -542,7 +587,7 @@ private fun FloatingToolsMenuCard(
                 )
                 FloatingActionTile(
                     icon = Icons.Default.Bookmarks,
-                    label = stringResource(R.string.bookmarks_title),
+                    label = strings.bookmarksTitle,
                     accentColor = EmberOrange,
                     onClick = onOpenLibrary,
                     testTag = "sidebar_library_btn",
@@ -556,7 +601,7 @@ private fun FloatingToolsMenuCard(
             ) {
                 FloatingActionTile(
                     icon = Icons.Default.Computer,
-                    label = stringResource(R.string.action_desktop_mode),
+                    label = strings.actionDesktopMode,
                     accentColor = DevCyan,
                     active = activeTab.isDesktopMode,
                     onClick = onToggleDesktop,
@@ -565,7 +610,7 @@ private fun FloatingToolsMenuCard(
                 )
                 FloatingActionTile(
                     icon = Icons.Default.Settings,
-                    label = stringResource(R.string.settings_title),
+                    label = strings.settingsTitle,
                     accentColor = MaterialTheme.colorScheme.onSurface,
                     onClick = onOpenSettings,
                     testTag = "sidebar_settings_btn",
@@ -580,7 +625,7 @@ private fun FloatingToolsMenuCard(
                 ) {
                     QuickNavChip(
                         icon = Icons.Default.FindInPage,
-                        label = stringResource(R.string.action_find_in_page),
+                        label = strings.actionFindInPage,
                         enabled = true,
                         accentColor = DevCyan,
                         onClick = onOpenFindInPage,
@@ -589,7 +634,7 @@ private fun FloatingToolsMenuCard(
                     )
                     QuickNavChip(
                         icon = if (isBookmarked) Icons.Default.Star else Icons.Default.StarBorder,
-                        label = stringResource(R.string.action_bookmark_page),
+                        label = strings.actionBookmarkPage,
                         enabled = true,
                         active = isBookmarked,
                         accentColor = EmberOrange,
@@ -599,7 +644,7 @@ private fun FloatingToolsMenuCard(
                     )
                     QuickNavChip(
                         icon = Icons.Default.Share,
-                        label = stringResource(R.string.action_share_url),
+                        label = strings.actionShareUrl,
                         enabled = true,
                         accentColor = MaterialTheme.colorScheme.onSurface,
                         onClick = onShareCurrentUrl,
@@ -615,7 +660,7 @@ private fun FloatingToolsMenuCard(
                         .height(48.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.background.copy(alpha = 0.42f))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -675,8 +720,9 @@ private fun QuickNavChip(
     active: Boolean = false
 ) {
     val shape = RoundedCornerShape(16.dp)
-    val bg = if (active) accentColor.copy(alpha = 0.20f) else MaterialTheme.colorScheme.background.copy(alpha = 0.36f)
-    val border = if (active) accentColor.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val bg = if (active) accentColor.copy(alpha = 0.20f) else MaterialTheme.colorScheme.background.copy(alpha = if (isDark) 0.36f else 0.72f)
+    val border = if (active) accentColor.copy(alpha = 0.55f) else if (isDark) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
 
     Column(
         modifier = modifier
@@ -720,8 +766,9 @@ private fun FloatingActionTile(
     badgeText: String? = null
 ) {
     val shape = RoundedCornerShape(18.dp)
-    val bg = if (active) accentColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.background.copy(alpha = 0.38f)
-    val border = if (active) accentColor.copy(alpha = 0.58f) else Color.White.copy(alpha = 0.16f)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val bg = if (active) accentColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.background.copy(alpha = if (isDark) 0.38f else 0.72f)
+    val border = if (active) accentColor.copy(alpha = 0.58f) else if (isDark) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
 
     Row(
         modifier = modifier
