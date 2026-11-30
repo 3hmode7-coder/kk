@@ -27,10 +27,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NetworkPing
@@ -77,13 +81,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import com.example.engine.NetworkPartitioner
 import com.example.engine.NetworkRequestLog
+import com.example.engine.SiteConnectionGroup
 import com.example.engine.UrlUtils
 import com.example.ui.theme.DevCyan
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.MonoSmallStyle
+import com.example.ui.theme.PrivateViolet
 import com.example.ui.theme.Status2xx
 import com.example.ui.theme.Status3xx
 import com.example.ui.theme.Status4xx
@@ -121,6 +128,8 @@ fun NetworkLogsScreen(
 
     var statusFilter by remember { mutableStateOf(StatusCategoryFilter.ALL) }
     var showDomainAnalytics by remember { mutableStateOf(false) }
+    var groupBySite by remember { mutableStateOf(false) }
+    var collapsedHosts by remember { mutableStateOf<Set<String>>(emptySet()) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -135,21 +144,39 @@ fun NetworkLogsScreen(
     }
 
     val filteredLogs = remember(logs, statusFilter) {
-        logs.filter { log ->
-            when (statusFilter) {
-                StatusCategoryFilter.ALL -> true
-                StatusCategoryFilter.SUCCESS -> (log.statusCode ?: 0) in 200..299
-                StatusCategoryFilter.REDIRECT -> (log.statusCode ?: 0) in 300..399
-                StatusCategoryFilter.ERROR -> (log.statusCode ?: 0) >= 400 || log.probeError != null
-                StatusCategoryFilter.BLOCKED -> log.isBlocked
-                StatusCategoryFilter.OKHTTP -> log.captureSource == "OKHTTP_INTERCEPTOR"
+        if (statusFilter == StatusCategoryFilter.ALL) {
+            logs
+        } else {
+            logs.filter { log ->
+                when (statusFilter) {
+                    StatusCategoryFilter.ALL -> true
+                    StatusCategoryFilter.SUCCESS -> (log.statusCode ?: 0) in 200..299
+                    StatusCategoryFilter.REDIRECT -> (log.statusCode ?: 0) in 300..399
+                    StatusCategoryFilter.ERROR -> (log.statusCode ?: 0) >= 400 || log.probeError != null
+                    StatusCategoryFilter.BLOCKED -> log.isBlocked
+                    StatusCategoryFilter.OKHTTP -> log.captureSource == "OKHTTP_INTERCEPTOR"
+                }
             }
         }
     }
 
-    val successCount = remember(logs) { logs.count { (it.statusCode ?: 0) in 200..299 } }
-    val errorCount = remember(logs) { logs.count { (it.statusCode ?: 0) >= 400 || it.probeError != null } }
-    val blockedCount = remember(logs) { logs.count { it.isBlocked } }
+    val siteGroups = remember(filteredLogs, groupBySite) {
+        if (groupBySite) NetworkPartitioner.partitionLogsByWebsite(filteredLogs) else emptyList()
+    }
+
+    val (successCount, errorCount, blockedCount) = remember(logs) {
+        var succ = 0
+        var err = 0
+        var blk = 0
+        for (i in logs.indices) {
+            val item = logs[i]
+            val code = item.statusCode ?: 0
+            if (code in 200..299) succ++
+            if (code >= 400 || item.probeError != null) err++
+            if (item.isBlocked) blk++
+        }
+        Triple(succ, err, blk)
+    }
 
     VulpisAmbientCanvas(modifier = modifier.fillMaxSize()) {
     Scaffold(
@@ -314,7 +341,7 @@ fun NetworkLogsScreen(
                         .testTag("network_logs_screen_search")
                 )
 
-                // Status Filter Chips
+                // Status Filter Chips + Website Grouping Toggle
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -322,6 +349,28 @@ fun NetworkLogsScreen(
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    FilterChip(
+                        selected = groupBySite,
+                        onClick = { groupBySite = !groupBySite },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.AccountTree,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (groupBySite) "تقسيم حسب الموقع (${siteGroups.size})" else "تقسيم حسب الموقع",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PrivateViolet.copy(alpha = 0.24f),
+                            selectedLabelColor = PrivateViolet
+                        ),
+                        modifier = Modifier.testTag("network_logs_group_by_site_chip")
+                    )
                     StatusCategoryFilter.entries.forEach { category ->
                         FilterChip(
                             selected = statusFilter == category,
@@ -355,6 +404,55 @@ fun NetworkLogsScreen(
                             .fillMaxWidth()
                             .weight(1f)
                     )
+                } else if (groupBySite) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .testTag("network_logs_list"),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        siteGroups.forEach { group ->
+                            val isExpanded = group.host !in collapsedHosts
+                            item(key = "logs_site_${group.host}", contentType = "site_header") {
+                                NetworkLogsSiteGroupHeader(
+                                    group = group,
+                                    isExpanded = isExpanded,
+                                    onToggle = {
+                                        collapsedHosts = if (isExpanded) collapsedHosts + group.host else collapsedHosts - group.host
+                                    },
+                                    onCopySite = {
+                                        val summary = UrlUtils.formatNetworkLogsSummary(group.requests)
+                                        if (summary.isNotBlank()) {
+                                            copyAndNotify(summary, "تم نسخ ${group.requests.size} اتصال لموقع ${group.host}")
+                                        }
+                                    }
+                                )
+                            }
+                            if (isExpanded) {
+                                items(
+                                    items = group.requests,
+                                    key = { it.id },
+                                    contentType = { "log_card" }
+                                ) { log ->
+                                    NetworkLogCard(
+                                        log = log,
+                                        onClick = { onSelectLog(log.id) },
+                                        onCopy = {
+                                            copyAndNotify(
+                                                UrlUtils.formatNetworkLogAsText(log),
+                                                "تم نسخ نص الاتصال إلى الحافظة"
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+                    }
                 } else {
                     LazyColumn(
                         modifier = Modifier
@@ -364,7 +462,11 @@ fun NetworkLogsScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(filteredLogs, key = { it.id }) { log ->
+                        items(
+                            items = filteredLogs,
+                            key = { it.id },
+                            contentType = { "log_card" }
+                        ) { log ->
                             NetworkLogCard(
                                 log = log,
                                 onClick = { onSelectLog(log.id) },
@@ -722,6 +824,77 @@ private fun DomainBreakdownAnalyticsCard(
                             trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetworkLogsSiteGroupHeader(
+    group: SiteConnectionGroup,
+    isExpanded: Boolean,
+    onToggle: () -> Unit,
+    onCopySite: () -> Unit
+) {
+    GlassSurface(
+        shape = RoundedCornerShape(16.dp),
+        accentColor = DevCyan,
+        elevated = true,
+        onClick = onToggle,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("network_logs_site_header_${group.host}")
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (isExpanded) "طي" else "توسيع",
+                    tint = DevCyan,
+                    modifier = Modifier.size(20.dp)
+                )
+                Icon(
+                    imageVector = Icons.Default.Language,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = group.host,
+                        style = MonoCodeStyle.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = buildString {
+                            append("${group.requests.size} طلب")
+                            if (group.totalBytes > 0) append(" • ${UrlUtils.formatBytes(group.totalBytes)}")
+                            if (group.avgDurationMs != null) append(" • ~${group.avgDurationMs}ms")
+                            if (group.errorCount > 0) append(" • ${group.errorCount} خطأ")
+                        },
+                        style = MonoSmallStyle,
+                        color = DevCyan
+                    )
+                }
+                IconButton(
+                    onClick = onCopySite,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "نسخ اتصالات النطاق",
+                        tint = DevCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }

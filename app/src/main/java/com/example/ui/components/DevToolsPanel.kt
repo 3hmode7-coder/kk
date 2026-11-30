@@ -27,11 +27,15 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import android.content.Intent
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Api
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NetworkPing
@@ -84,8 +88,10 @@ import com.example.engine.DevToolsDockState
 import com.example.engine.DevToolsTab
 import com.example.engine.DomSummary
 import com.example.engine.NetworkFilter
+import com.example.engine.NetworkPartitioner
 import com.example.engine.NetworkRequestLog
 import com.example.engine.PerformanceSnapshot
+import com.example.engine.SiteConnectionGroup
 import com.example.engine.StorageSnapshot
 import com.example.engine.UrlUtils
 import com.example.ui.theme.ConsoleCommand
@@ -296,6 +302,7 @@ fun DevToolsPanel(
                         logs = networkLogs,
                         filter = networkFilter,
                         searchQuery = networkSearchQuery,
+                        isRecording = isRecording,
                         showAllStoredLogs = showAllStoredLogs,
                         totalStoredLogsCount = totalStoredLogsCount,
                         onToggleShowAllStoredLogs = onToggleShowAllStoredLogs,
@@ -366,6 +373,7 @@ private fun NetworkMonitorTab(
     logs: List<NetworkRequestLog>,
     filter: NetworkFilter,
     searchQuery: String,
+    isRecording: Boolean,
     showAllStoredLogs: Boolean,
     totalStoredLogsCount: Int,
     onToggleShowAllStoredLogs: (Boolean) -> Unit,
@@ -380,28 +388,20 @@ private fun NetworkMonitorTab(
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    val filtered = remember(logs, filter, searchQuery) {
-        val q = searchQuery.trim().lowercase()
-        logs.filter { log ->
-            val matchesFilter = when (filter) {
-                NetworkFilter.ALL -> true
-                NetworkFilter.XHR_FETCH -> log.resourceType == "XHR/Fetch"
-                NetworkFilter.SCRIPT -> log.resourceType == "Script"
-                NetworkFilter.STYLE -> log.resourceType == "Stylesheet"
-                NetworkFilter.IMAGE -> log.resourceType == "Image"
-                NetworkFilter.BLOCKED -> log.isBlocked
-                NetworkFilter.ERRORS -> (log.statusCode ?: 0) >= 400
-            }
-            val matchesQuery = q.isEmpty() ||
-                log.url.lowercase().contains(q) ||
-                log.host.lowercase().contains(q) ||
-                log.method.lowercase().contains(q)
-            matchesFilter && matchesQuery
-        }
-    }
+    var groupByWebsite by remember { mutableStateOf(true) }
+    var collapsedHosts by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    val blockedCount = logs.count { it.isBlocked }
-    val totalBytes = logs.sumOf { it.sizeBytes ?: 0L }
+    val partition = remember(logs, filter, searchQuery) {
+        NetworkPartitioner.partitionByWebsite(
+            logs = logs,
+            filter = filter,
+            searchQuery = searchQuery
+        )
+    }
+    val filtered = partition.filtered
+    val siteGroups = partition.siteGroups
+    val blockedCount = partition.blockedCount
+    val totalBytes = partition.totalBytes
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Search + Copy All + HAR Export + API Composer + OkHttp Capture + Full Screen + Clear Row
@@ -512,6 +512,28 @@ private fun NetworkMonitorTab(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             FilterChip(
+                selected = groupByWebsite,
+                onClick = { groupByWebsite = !groupByWebsite },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.AccountTree,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                },
+                label = {
+                    Text(
+                        text = if (groupByWebsite) "حسب الموقع (${siteGroups.size})" else "حسب الموقع",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = PrivateViolet.copy(alpha = 0.24f),
+                    selectedLabelColor = PrivateViolet
+                ),
+                modifier = Modifier.testTag("network_group_by_site_chip")
+            )
+            FilterChip(
                 selected = showAllStoredLogs,
                 onClick = { onToggleShowAllStoredLogs(!showAllStoredLogs) },
                 leadingIcon = {
@@ -555,21 +577,27 @@ private fun NetworkMonitorTab(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "الطلبات: ${filtered.size}/${logs.size}",
+                text = "المواقع: ${siteGroups.size} • الطلبات: ${filtered.size}/${logs.size}",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "المحجوبة: $blockedCount",
+                text = "محجوب: $blockedCount",
                 style = MaterialTheme.typography.labelMedium,
                 color = if (blockedCount > 0) StatusBlocked else MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "الحجم: ${UrlUtils.formatBytes(if (totalBytes > 0) totalBytes else null)}",
+                text = UrlUtils.formatBytes(if (totalBytes > 0) totalBytes else null),
                 style = MonoSmallStyle,
                 color = DevCyan
             )
         }
+
+        // Real-time outgoing & incoming network traffic volume line chart
+        NetworkTrafficChartCard(
+            logs = filtered,
+            isRecording = isRecording
+        )
 
         if (filtered.isEmpty()) {
             Box(
@@ -582,12 +610,62 @@ private fun NetworkMonitorTab(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        } else if (groupByWebsite) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().testTag("network_grouped_list"),
+                contentPadding = PaddingValues(vertical = 4.dp)
+            ) {
+                siteGroups.forEach { group ->
+                    val isExpanded = group.host !in collapsedHosts
+                    item(key = "site_hdr_${group.host}", contentType = "site_header") {
+                        SiteConnectionGroupHeader(
+                            group = group,
+                            isExpanded = isExpanded,
+                            onToggleExpand = {
+                                collapsedHosts = if (isExpanded) {
+                                    collapsedHosts + group.host
+                                } else {
+                                    collapsedHosts - group.host
+                                }
+                            },
+                            onCopyGroup = {
+                                val text = UrlUtils.formatNetworkLogsSummary(group.requests)
+                                if (text.isNotBlank()) {
+                                    clipboard.setText(AnnotatedString(text))
+                                    onCopyMessage("تم نسخ ${group.requests.size} اتصال لنطاق ${group.host}")
+                                }
+                            }
+                        )
+                    }
+                    if (isExpanded) {
+                        items(
+                            items = group.requests,
+                            key = { it.id },
+                            contentType = { "network_row" }
+                        ) { log ->
+                            NetworkLogRow(
+                                log = log,
+                                onClick = { onInspectRequest(log.id) },
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString(UrlUtils.formatNetworkLogAsText(log)))
+                                    onCopyMessage("تم نسخ تفاصيل الاتصال إلى الحافظة")
+                                }
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.20f))
+                        }
+                    }
+                }
+            }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(vertical = 4.dp)
             ) {
-                items(filtered, key = { it.id }) { log ->
+                items(
+                    items = filtered,
+                    key = { it.id },
+                    contentType = { "network_row" }
+                ) { log ->
                     NetworkLogRow(
                         log = log,
                         onClick = { onInspectRequest(log.id) },
@@ -598,6 +676,108 @@ private fun NetworkMonitorTab(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SiteConnectionGroupHeader(
+    group: SiteConnectionGroup,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onCopyGroup: () -> Unit
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                .border(
+                    width = 1.dp,
+                    color = Color.White.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .clickable(onClick = onToggleExpand)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .testTag("site_group_header_${group.host}"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = if (isExpanded) "طي المجموعة" else "توسيع المجموعة",
+                tint = DevCyan,
+                modifier = Modifier.size(18.dp)
+            )
+            Icon(
+                imageVector = Icons.Default.Language,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = group.host,
+                    style = MonoCodeStyle.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${group.requests.size} req",
+                        style = MonoSmallStyle.copy(fontWeight = FontWeight.SemiBold),
+                        color = DevCyan
+                    )
+                    if (group.totalBytes > 0L) {
+                        Text(
+                            text = "• ${UrlUtils.formatBytes(group.totalBytes)}",
+                            style = MonoSmallStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (group.avgDurationMs != null) {
+                        Text(
+                            text = "• ~${group.avgDurationMs}ms",
+                            style = MonoSmallStyle,
+                            color = Status2xx
+                        )
+                    }
+                    if (group.errorCount > 0) {
+                        Text(
+                            text = "• ${group.errorCount} ERR",
+                            style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold),
+                            color = Status5xx
+                        )
+                    }
+                    if (group.blockedCount > 0) {
+                        Text(
+                            text = "• ${group.blockedCount} BLK",
+                            style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold),
+                            color = StatusBlocked
+                        )
+                    }
+                }
+            }
+            IconButton(
+                onClick = onCopyGroup,
+                modifier = Modifier.size(34.dp).testTag("site_group_copy_${group.host}")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = "نسخ اتصالات هذا الموقع",
+                    tint = DevCyan,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
@@ -730,192 +910,7 @@ private fun NetworkLogRow(
     }
 }
 
-@Composable
-private fun ConsoleTab(
-    logs: List<ConsoleLogEntry>,
-    onRunCommand: (String) -> Unit,
-    onClear: () -> Unit,
-    onCopyMessage: (String) -> Unit
-) {
-    var commandInput by remember { mutableStateOf("") }
-    val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                OutlinedTextField(
-                    value = commandInput,
-                    onValueChange = { commandInput = it },
-                    placeholder = { Text("document.title", style = MonoSmallStyle) },
-                    singleLine = true,
-                    textStyle = MonoCodeStyle,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = {
-                        if (commandInput.isNotBlank()) {
-                            onRunCommand(commandInput)
-                            commandInput = ""
-                        }
-                    }),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("console_repl_input")
-                )
-            }
-            IconButton(
-                onClick = {
-                    if (commandInput.isNotBlank()) {
-                        onRunCommand(commandInput)
-                        commandInput = ""
-                    }
-                },
-                modifier = Modifier.size(40.dp).testTag("console_run_btn")
-            ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = "تنفيذ كود JavaScript", tint = DevCyan)
-            }
-            IconButton(
-                onClick = {
-                    val allText = UrlUtils.formatConsoleLogsAsText(logs)
-                    if (allText.isNotBlank()) {
-                        clipboard.setText(AnnotatedString(allText))
-                        onCopyMessage("تم نسخ سجل الطرفية مع Stack Traces")
-                    }
-                },
-                enabled = logs.isNotEmpty(),
-                modifier = Modifier.size(40.dp).testTag("console_copy_all_btn")
-            ) {
-                Icon(Icons.Default.ContentCopy, contentDescription = "نسخ سجل الطرفية", tint = DevCyan, modifier = Modifier.size(18.dp))
-            }
-            IconButton(
-                onClick = {
-                    val allText = UrlUtils.formatConsoleLogsAsText(logs)
-                    if (allText.isNotBlank()) {
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Vulpis Dev Console Logs (${logs.size})")
-                            putExtra(Intent.EXTRA_TEXT, allText)
-                        }
-                        context.startActivity(Intent.createChooser(intent, "حفظ ومشاركة سجلات الطرفية"))
-                    }
-                },
-                enabled = logs.isNotEmpty(),
-                modifier = Modifier.size(40.dp).testTag("console_export_btn")
-            ) {
-                Icon(Icons.Default.Share, contentDescription = "حفظ ومشاركة سجلات الطرفية", tint = Status2xx, modifier = Modifier.size(18.dp))
-            }
-            IconButton(
-                onClick = onClear,
-                modifier = Modifier.size(40.dp).testTag("console_clear_btn")
-            ) {
-                Icon(Icons.Default.DeleteSweep, contentDescription = "مسح الطرفية", modifier = Modifier.size(18.dp))
-            }
-        }
-
-        if (logs.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "سجل الطرفية فارغ. جرّب تنفيذ document.title أو document.links.length — يتم التقاط الأخطاء و Stack Traces تلقائياً.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(logs, key = { it.id }) { entry ->
-                        val color = when (entry.severity) {
-                            ConsoleSeverity.ERROR -> ConsoleError
-                            ConsoleSeverity.WARN -> ConsoleWarn
-                            ConsoleSeverity.INFO -> ConsoleInfo
-                            ConsoleSeverity.COMMAND -> ConsoleCommand
-                            ConsoleSeverity.RESULT -> Status2xx
-                            ConsoleSeverity.LOG -> ConsoleLog
-                        }
-                        val prefix = when (entry.severity) {
-                            ConsoleSeverity.COMMAND -> ">"
-                            ConsoleSeverity.RESULT -> "←"
-                            ConsoleSeverity.ERROR -> "✕"
-                            ConsoleSeverity.WARN -> "⚠"
-                            ConsoleSeverity.INFO -> "ℹ"
-                            ConsoleSeverity.LOG -> "•"
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = color.copy(alpha = 0.08f)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(text = prefix, style = MonoCodeStyle, color = color)
-                                SelectionContainer(modifier = Modifier.weight(1f)) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text(text = entry.message, style = MonoCodeStyle, color = color)
-                                        if (entry.source.isNotBlank()) {
-                                            Text(
-                                                text = if (entry.lineNumber > 0) "${entry.source}:${entry.lineNumber}" else entry.source,
-                                                style = MonoSmallStyle,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        if (entry.stackTrace.isNotBlank()) {
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = MaterialTheme.colorScheme.background.copy(alpha = 0.55f)
-                                            ) {
-                                                Text(
-                                                    text = entry.stackTrace,
-                                                    style = MonoSmallStyle,
-                                                    color = ConsoleError.copy(alpha = 0.9f),
-                                                    modifier = Modifier.padding(6.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        val txt = if (entry.stackTrace.isNotBlank()) {
-                                            "${entry.message}\n${entry.stackTrace}"
-                                        } else {
-                                            entry.message
-                                        }
-                                        clipboard.setText(AnnotatedString(txt))
-                                        onCopyMessage("تم نسخ سطر الطرفية")
-                                    },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = "نسخ السطر",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun ElementsTab(

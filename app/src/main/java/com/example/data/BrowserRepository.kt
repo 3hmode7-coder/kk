@@ -47,17 +47,29 @@ class BrowserRepository(
     }
 
     suspend fun saveNetworkLog(log: NetworkRequestLog) {
-        val sanitized = log.copy(
-            requestHeaders = redactSensitiveHeaders(log.requestHeaders),
-            responseHeaders = redactSensitiveHeaders(log.responseHeaders),
-            requestBodyPreview = UrlUtils.redactSensitiveBodyText(log.requestBodyPreview),
-            isPersisted = true
-        )
+        val sanitized = sanitizeNetworkLog(log)
         networkLogDao.upsert(sanitized.toEntity())
         if (networkWriteCounter.incrementAndGet() % 25 == 0) {
             networkLogDao.trimToLatest(500)
         }
     }
+
+    suspend fun saveNetworkLogsBatch(logs: List<NetworkRequestLog>) {
+        if (logs.isEmpty()) return
+        val entities = logs.map { sanitizeNetworkLog(it).toEntity() }
+        networkLogDao.upsertAll(entities)
+        if (networkWriteCounter.addAndGet(entities.size) >= 40) {
+            networkWriteCounter.set(0)
+            networkLogDao.trimToLatest(500)
+        }
+    }
+
+    private fun sanitizeNetworkLog(log: NetworkRequestLog): NetworkRequestLog = log.copy(
+        requestHeaders = redactSensitiveHeaders(log.requestHeaders),
+        responseHeaders = redactSensitiveHeaders(log.responseHeaders),
+        requestBodyPreview = UrlUtils.redactSensitiveBodyText(log.requestBodyPreview),
+        isPersisted = true
+    )
 
     suspend fun clearNetworkLogsForTab(tabId: String) {
         networkLogDao.deleteByTab(tabId)

@@ -9,6 +9,9 @@ import com.example.data.SitePermissionEntity
 import com.example.data.VulpisDatabase
 import com.example.engine.ConsoleLogEntry
 import com.example.engine.ConsoleSeverity
+import com.example.engine.NetworkFilter
+import com.example.engine.NetworkPartitioner
+import com.example.engine.NetworkRequestLog
 import com.example.engine.SourceKind
 import com.example.engine.UrlUtils
 import com.example.security.SecureCredentialStore
@@ -209,5 +212,96 @@ class DeveloperFeaturesTest {
         )
         assertTrue(jsHighlighted.spanStyles.isNotEmpty())
         assertEquals(2, CodeSyntaxHighlighter.countMatches(jsHighlighted.text, "count"))
+    }
+
+    @Test
+    fun `network partitioner groups website connections and computes metrics in single pass`() {
+        val sampleLogs = listOf(
+            NetworkRequestLog(
+                id = "1",
+                tabId = "t1",
+                url = "https://api.github.com/repos",
+                host = "api.github.com",
+                path = "/repos",
+                method = "GET",
+                resourceType = "XHR/Fetch",
+                statusCode = 200,
+                durationMs = 120,
+                sizeBytes = 2048,
+                timestamp = 1000L
+            ),
+            NetworkRequestLog(
+                id = "2",
+                tabId = "t1",
+                url = "https://api.github.com/user",
+                host = "api.github.com",
+                path = "/user",
+                method = "GET",
+                resourceType = "XHR/Fetch",
+                statusCode = 500,
+                durationMs = 240,
+                sizeBytes = 512,
+                timestamp = 2000L
+            ),
+            NetworkRequestLog(
+                id = "3",
+                tabId = "t1",
+                url = "https://cdn.example.com/app.js",
+                host = "cdn.example.com",
+                path = "/app.js",
+                method = "GET",
+                resourceType = "Script",
+                statusCode = 200,
+                durationMs = 60,
+                sizeBytes = 4096,
+                timestamp = 1500L
+            )
+        )
+
+        val summary = NetworkPartitioner.partitionByWebsite(sampleLogs, NetworkFilter.ALL, "")
+        assertEquals(3, summary.filtered.size)
+        assertEquals(2, summary.siteGroups.size)
+        assertEquals("api.github.com", summary.siteGroups.first().host)
+        assertEquals(2, summary.siteGroups.first().requests.size)
+        assertEquals(180L, summary.siteGroups.first().avgDurationMs)
+        assertEquals(1, summary.siteGroups.first().errorCount)
+        assertEquals(2560L, summary.siteGroups.first().totalBytes)
+        assertEquals(6656L, summary.totalBytes)
+
+        val xhrOnly = NetworkPartitioner.partitionByWebsite(sampleLogs, NetworkFilter.XHR_FETCH, "github")
+        assertEquals(2, xhrOnly.filtered.size)
+        assertEquals(1, xhrOnly.siteGroups.size)
+    }
+
+    @Test
+    fun `desktop mode resolves desktop UA, rewrites mobile subdomains, and injects 1280px viewport`() {
+        val desktopUa = UrlUtils.resolveUserAgent(preset = "FIREFOX_ANDROID", isDesktopMode = true)
+        assertTrue(desktopUa.contains("X11; Linux x86_64"))
+        assertFalse(desktopUa.contains("Mobile"))
+
+        val mobileUa = UrlUtils.resolveUserAgent(preset = "FIREFOX_ANDROID", isDesktopMode = false)
+        assertTrue(mobileUa.contains("Mobile"))
+
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            UrlUtils.toDesktopUrl("https://m.youtube.com/watch?v=dQw4w9WgXcQ&app=m")
+        )
+        assertEquals(
+            "https://ar.wikipedia.org/wiki/Android",
+            UrlUtils.toDesktopUrl("https://ar.m.wikipedia.org/wiki/Android")
+        )
+        assertEquals(
+            "https://twitter.com/androiddev",
+            UrlUtils.toDesktopUrl("https://mobile.twitter.com/androiddev")
+        )
+
+        val headers = UrlUtils.desktopModeHeaders(isDesktopMode = true, forceRefresh = true)
+        assertEquals("?0", headers["Sec-CH-UA-Mobile"])
+        assertEquals("\"Linux\"", headers["Sec-CH-UA-Platform"])
+        assertEquals("no-cache", headers["Cache-Control"])
+
+        val viewportScript = com.example.engine.ExtensionScripts.buildDesktopViewportScript()
+        assertTrue(viewportScript.contains("DESKTOP_WIDTH = 1280"))
+        assertTrue(viewportScript.contains("MutationObserver"))
     }
 }

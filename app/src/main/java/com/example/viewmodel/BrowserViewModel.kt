@@ -44,6 +44,8 @@ import com.example.security.SecureCredentialStore
 import com.example.security.StoredApiAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -53,6 +55,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -62,6 +65,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
 
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = BrowserRepository(
@@ -127,8 +132,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         repository.persistedNetworkLogs,
         _privateNetworkLogs
     ) { persisted, privateLogs ->
-        (persisted + privateLogs).sortedByDescending { it.timestamp }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        if (privateLogs.isEmpty()) persisted
+        else if (persisted.isEmpty()) privateLogs
+        else (persisted + privateLogs).sortedByDescending { it.timestamp }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val sessionStats: StateFlow<SessionStats> = combine(
         _tabs,
@@ -213,11 +222,35 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _webCommands = MutableSharedFlow<WebViewCommand>(extraBufferCapacity = 32)
     val webCommands: SharedFlow<WebViewCommand> = _webCommands.asSharedFlow()
 
+    // Precompiled tracker blocklist cache (domain -> extensionName) to avoid per-request regex/split churn
+    @Volatile
+    private var compiledBlockedRules: List<Pair<String, String>> = emptyList()
+
+    // High-throughput batch queue for WebView intercepted requests so SQLite writes coalesce cleanly
+    private val pendingNetworkLogs = ConcurrentLinkedQueue<NetworkRequestLog>()
+    private val isFlushScheduled = AtomicBoolean(false)
+    private var networkFlushJob: Job? = null
+
     val isHardwareKeystoreReady: Boolean = secureCredentialStore.isHardwareKeystoreAvailable()
 
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            repository.extensions.collect { extList ->
+                val rules = ArrayList<Pair<String, String>>()
+                for (ext in extList) {
+                    if (!ext.isEnabled || ext.blockedDomainsCsv.isBlank()) continue
+                    ext.blockedDomainsCsv.split(',', ';', '\n').forEach { raw ->
+                        val domain = raw.trim().lowercase(Locale.US)
+                        if (domain.isNotEmpty()) {
+                            rules.add(domain to ext.name)
+                        }
+                    }
+                }
+                compiledBlockedRules = rules
+            }
         }
         viewModelScope.launch(Dispatchers.IO) {
             val savedAuth = runCatching { secureCredentialStore.loadApiAuth() }.getOrNull()
@@ -264,17 +297,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             return
         }
 
+        val effectiveUrl = if (tab.isDesktopMode) UrlUtils.toDesktopUrl(safeUrl) else safeUrl
         updateTab(tab.id) {
             it.copy(
-                url = safeUrl,
-                title = UrlUtils.extractHost(safeUrl),
+                url = effectiveUrl,
+                title = UrlUtils.extractHost(effectiveUrl),
                 isLoading = true,
                 progress = 10,
-                isSecure = safeUrl.startsWith("https://"),
+                isSecure = effectiveUrl.startsWith("https://"),
                 blockedCount = 0
             )
         }
-        _webCommands.tryEmit(WebViewCommand.LoadUrl(tab.id, safeUrl))
+        _webCommands.tryEmit(WebViewCommand.LoadUrl(tab.id, effectiveUrl))
     }
 
     fun createNewTab(isPrivate: Boolean = false, initialUrl: String = HOME_URL) {
@@ -437,11 +471,26 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun toggleDesktopModeForActiveTab() {
         val tab = activeTab()
         val next = !tab.isDesktopMode
-        updateTab(tab.id) { it.copy(isDesktopMode = next) }
-        if (!tab.isHome) {
-            _webCommands.tryEmit(WebViewCommand.Reload(tab.id))
+        applyDesktopModeToTab(tab, next)
+    }
+
+    private fun applyDesktopModeToTab(tab: BrowserTab, enabled: Boolean) {
+        val targetUrl = if (enabled && !tab.isHome) {
+            UrlUtils.toDesktopUrl(tab.url)
+        } else {
+            tab.url
         }
-        emitSnackbar(if (next) "تم تفعيل عرض سطح المكتب (Firefox Desktop)" else "تم العودة لعرض الهاتف")
+        updateTab(tab.id) {
+            it.copy(
+                isDesktopMode = enabled,
+                url = targetUrl,
+                isLoading = !tab.isHome
+            )
+        }
+        if (!tab.isHome) {
+            _webCommands.tryEmit(WebViewCommand.ApplyDesktopMode(tab.id, enabled, targetUrl))
+        }
+        emitSnackbar(if (enabled) "تم تفعيل عرض سطح المكتب (Desktop 1280px)" else "تم العودة لعرض الهاتف")
     }
 
     fun adjustTextZoom(delta: Int) {
@@ -821,6 +870,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun clearAllPersistedNetworkLogs() {
         _selectedRequestId.value = null
+        pendingNetworkLogs.clear()
         viewModelScope.launch {
             repository.clearAllNetworkLogs()
             emitSnackbar("تم مسح جميع سجلات الشبكة من قاعدة بيانات Room")
@@ -831,6 +881,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val tabId = _activeTabId.value
         val clearAll = _showAllStoredNetworkLogs.value
         _selectedRequestId.value = null
+        if (clearAll) {
+            pendingNetworkLogs.clear()
+        } else {
+            pendingNetworkLogs.removeIf { it.tabId == tabId }
+        }
         viewModelScope.launch {
             if (clearAll) {
                 repository.clearAllNetworkLogs()
@@ -1141,16 +1196,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun shouldBlockUrl(url: String): String? {
         if (!settings.value.trackerShieldEnabled) return null
+        val rules = compiledBlockedRules
+        if (rules.isEmpty()) return null
         val host = UrlUtils.extractHost(url).lowercase(Locale.US)
-        val enabledExtensions = extensions.value.filter { it.isEnabled && it.blockedDomainsCsv.isNotBlank() }
-        for (ext in enabledExtensions) {
-            val rules = ext.blockedDomainsCsv.split(",", ";", "\n")
-                .map { it.trim().lowercase(Locale.US) }
-                .filter { it.isNotEmpty() }
-            for (domain in rules) {
-                if (host == domain || host.endsWith(".$domain") || url.lowercase(Locale.US).contains(domain)) {
-                    return "${ext.name} ($domain)"
-                }
+        val lowerUrl = url.lowercase(Locale.US)
+        for (i in rules.indices) {
+            val (domain, extName) = rules[i]
+            if (host == domain || host.endsWith(".$domain") || lowerUrl.contains(domain)) {
+                return "$extName ($domain)"
             }
         }
         return null
@@ -1244,6 +1297,38 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         requestBodyPreview = UrlUtils.redactSensitiveBodyText(obj.optString("requestBody")),
                         responseBodyPreview = obj.optString("responseBody"),
                         captureSource = "JS_FETCH_XHR",
+                        isPersisted = !isTabPrivate(tabId)
+                    )
+                    storeNetworkLog(log)
+                }
+
+                "resource_timing" -> {
+                    if (!_isNetworkRecording.value || !settings.value.autoRecordNetwork) return
+                    val url = obj.optString("url")
+                    val bytes = obj.optLong("sizeBytes", 0L)
+                    if (url.isBlank() || bytes <= 0L) return
+                    val initiator = obj.optString("initiatorType", "other").lowercase(Locale.ROOT)
+                    val resourceType = when (initiator) {
+                        "script" -> "Script"
+                        "link", "css" -> "Style"
+                        "img", "image" -> "Image"
+                        "font" -> "Font"
+                        "video", "audio" -> "Media"
+                        else -> UrlUtils.classifyResourceType(url, null, false)
+                    }
+                    val log = NetworkRequestLog(
+                        tabId = tabId,
+                        url = url,
+                        host = UrlUtils.extractHost(url),
+                        path = UrlUtils.extractPath(url),
+                        method = "GET",
+                        resourceType = resourceType,
+                        statusCode = 200,
+                        statusText = "Loaded",
+                        durationMs = obj.optLong("durationMs", 0L),
+                        sizeBytes = bytes,
+                        isHttps = url.startsWith("https://"),
+                        captureSource = "RESOURCE_TIMING",
                         isPersisted = !isTabPrivate(tabId)
                     )
                     storeNetworkLog(log)
@@ -1506,7 +1591,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     // --- Settings ---
 
     fun setDarkTheme(enabled: Boolean) = viewModelScope.launch { repository.setDarkTheme(enabled) }
-    fun setDefaultDesktopMode(enabled: Boolean) = viewModelScope.launch { repository.setDefaultDesktopMode(enabled) }
+    fun setDefaultDesktopMode(enabled: Boolean) {
+        viewModelScope.launch { repository.setDefaultDesktopMode(enabled) }
+        val tab = activeTab()
+        if (tab.isDesktopMode != enabled) {
+            applyDesktopModeToTab(tab, enabled)
+        }
+    }
     fun setAutoRecordNetwork(enabled: Boolean) = viewModelScope.launch { repository.setAutoRecordNetwork(enabled) }
     fun setJavaScriptEnabled(enabled: Boolean) = viewModelScope.launch {
         repository.setJavaScriptEnabled(enabled)
@@ -1546,9 +1637,32 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private fun storeNetworkLog(entry: NetworkRequestLog) {
         if (isTabPrivate(entry.tabId)) {
             prependPrivateNetworkLog(entry.copy(isPersisted = false))
-        } else {
-            viewModelScope.launch {
-                runCatching { repository.saveNetworkLog(entry) }
+            return
+        }
+        pendingNetworkLogs.offer(entry)
+        if (isFlushScheduled.compareAndSet(false, true)) {
+            networkFlushJob = viewModelScope.launch(Dispatchers.IO) {
+                delay(220L)
+                isFlushScheduled.set(false)
+                flushPendingNetworkLogs()
+            }
+        }
+    }
+
+    private suspend fun flushPendingNetworkLogs() {
+        val batch = ArrayList<NetworkRequestLog>(32)
+        while (batch.size < 120) {
+            val next = pendingNetworkLogs.poll() ?: break
+            batch.add(next)
+        }
+        if (batch.isNotEmpty()) {
+            runCatching { repository.saveNetworkLogsBatch(batch) }
+        }
+        if (pendingNetworkLogs.isNotEmpty() && isFlushScheduled.compareAndSet(false, true)) {
+            networkFlushJob = viewModelScope.launch(Dispatchers.IO) {
+                delay(180L)
+                isFlushScheduled.set(false)
+                flushPendingNetworkLogs()
             }
         }
     }
@@ -1567,8 +1681,30 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun appendConsoleLog(entry: ConsoleLogEntry) {
         _consoleLogs.update { current ->
-            val trimmed = if (current.size >= 250) current.takeLast(249) else current
-            trimmed + entry
+            val last = current.lastOrNull()
+            val isDuplicate = last != null &&
+                last.tabId == entry.tabId &&
+                last.severity == entry.severity &&
+                (entry.timestamp - last.timestamp) in 0L..220L &&
+                (last.message == entry.message ||
+                    (entry.message.contains("[object Object]") && last.message.startsWith("{")))
+            if (isDuplicate && last != null) {
+                // Keep whichever entry carries richer details (e.g., serialized JSON or stack trace)
+                val merged = if (entry.stackTrace.length > last.stackTrace.length ||
+                    (entry.lineNumber > 0 && last.lineNumber == 0)
+                ) {
+                    last.copy(
+                        lineNumber = if (last.lineNumber > 0) last.lineNumber else entry.lineNumber,
+                        stackTrace = if (entry.stackTrace.length > last.stackTrace.length) entry.stackTrace else last.stackTrace
+                    )
+                } else {
+                    last
+                }
+                current.dropLast(1) + merged
+            } else {
+                val trimmed = if (current.size >= 400) current.takeLast(399) else current
+                trimmed + entry
+            }
         }
     }
 

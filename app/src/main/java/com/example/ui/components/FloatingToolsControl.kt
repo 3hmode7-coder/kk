@@ -14,14 +14,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,9 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -78,16 +74,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.engine.BrowserTab
@@ -97,7 +87,6 @@ import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.MonoSmallStyle
 import com.example.ui.theme.PrivateViolet
 import com.example.ui.theme.Status2xx
-import kotlin.math.roundToInt
 
 /**
  * Floating VisionOS / iOS AssistiveTouch-inspired Liquid Glass action button
@@ -105,8 +94,6 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun FloatingToolsOverlay(
-    maxWidth: Dp,
-    maxHeight: Dp,
     isOpen: Boolean,
     onToggleOpen: () -> Unit,
     onDismiss: () -> Unit,
@@ -137,21 +124,6 @@ fun FloatingToolsOverlay(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val density = LocalDensity.current
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val orbSizePx = with(density) { 58.dp.toPx() }
-    val marginPx = with(density) { 16.dp.toPx() }
-    val horizontalSpan = (with(density) { maxWidth.toPx() } - orbSizePx - marginPx * 2f).coerceAtLeast(0f)
-    val minDragX = if (isRtl) 0f else -horizontalSpan
-    val maxDragX = if (isRtl) horizontalSpan else 0f
-    val maxDragUp = -(with(density) { maxHeight.toPx() } - orbSizePx - marginPx * 6f).coerceAtLeast(0f)
-
-    var offsetX by remember { mutableFloatStateOf(0f) }
-    var offsetY by remember { mutableFloatStateOf(0f) }
-
-    val clampedX = offsetX.coerceIn(minDragX, maxDragX)
-    val clampedY = offsetY.coerceIn(maxDragUp, 0f)
-
     Box(modifier = modifier.fillMaxSize()) {
         // Translucent backdrop scrim when expanded
         AnimatedVisibility(
@@ -222,7 +194,7 @@ fun FloatingToolsOverlay(
             )
         }
 
-        // Draggable Floating Liquid Glass Orb
+        // Fixed Floating Liquid Glass Orb
         FloatingToolsOrb(
             isOpen = isOpen,
             isPrivate = activeTab.isPrivate,
@@ -233,14 +205,6 @@ fun FloatingToolsOverlay(
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(end = 16.dp, bottom = 18.dp)
-                .absoluteOffset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
-                .pointerInput(minDragX, maxDragX, maxDragUp) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        offsetX = (offsetX + dragAmount.x).coerceIn(minDragX, maxDragX)
-                        offsetY = (offsetY + dragAmount.y).coerceIn(maxDragUp, 0f)
-                    }
-                }
         )
     }
 }

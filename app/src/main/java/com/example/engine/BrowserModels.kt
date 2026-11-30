@@ -236,6 +236,7 @@ sealed interface WebViewCommand {
     data class GoBack(val tabId: String) : WebViewCommand
     data class GoForward(val tabId: String) : WebViewCommand
     data class Reload(val tabId: String) : WebViewCommand
+    data class ApplyDesktopMode(val tabId: String, val isDesktopMode: Boolean, val targetUrl: String) : WebViewCommand
     data class Stop(val tabId: String) : WebViewCommand
     data class EvaluateJs(val tabId: String, val script: String, val echoToConsole: Boolean = true) : WebViewCommand
     data class RequestDomSnapshot(val tabId: String) : WebViewCommand

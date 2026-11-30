@@ -93,6 +93,9 @@ interface NetworkLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: NetworkLogEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entries: List<NetworkLogEntity>)
+
     @Query(
         """
         DELETE FROM network_logs

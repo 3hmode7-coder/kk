@@ -43,6 +43,7 @@ import java.io.ByteArrayInputStream
 
 private val ALLOWED_TELEMETRY_TYPES = setOf(
     "xhr_fetch",
+    "resource_timing",
     "console_stack",
     "perf",
     "dom",
@@ -79,6 +80,7 @@ fun WebViewContainer(
     modifier: Modifier = Modifier
 ) {
     val webViewsByTab = remember { mutableMapOf<String, WebView>() }
+    val desktopModeByTab = remember { mutableMapOf<String, Boolean>() }
     val latestExtensions = remember { mutableListOf<BrowserExtensionEntity>() }
     latestExtensions.clear()
     latestExtensions.addAll(extensions)
@@ -86,11 +88,19 @@ fun WebViewContainer(
     val latestSettings = remember { arrayOf(settings) }
     latestSettings[0] = settings
 
+    fun isTabDesktopLive(tabId: String): Boolean =
+        viewModel.tabs.value.firstOrNull { it.id == tabId }?.isDesktopMode == true
+
     fun configureWebViewSettings(webView: WebView, tab: BrowserTab, currentSettings: BrowserSettings) {
         val host = UrlUtils.extractHost(tab.url)
         val siteRule = viewModel.permissionForHost(host)
         val allowJs = siteRule?.allowJavaScript ?: currentSettings.javaScriptEnabled
         val allowCookies = (siteRule?.allowCookies ?: true) && !tab.isPrivate
+        val previousDesktopMode = desktopModeByTab[tab.id]
+        val resolvedUa = UrlUtils.resolveUserAgent(
+            preset = currentSettings.userAgentPreset,
+            isDesktopMode = tab.isDesktopMode
+        )
 
         webView.settings.apply {
             javaScriptEnabled = allowJs
@@ -98,6 +108,7 @@ fun WebViewContainer(
             databaseEnabled = true
             useWideViewPort = true
             loadWithOverviewMode = true
+            layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
             builtInZoomControls = true
             displayZoomControls = false
             setSupportZoom(true)
@@ -109,13 +120,16 @@ fun WebViewContainer(
             allowFileAccessFromFileURLs = false
             @Suppress("DEPRECATION")
             allowUniversalAccessFromFileURLs = false
-            userAgentString = UrlUtils.resolveUserAgent(
-                preset = currentSettings.userAgentPreset,
-                isDesktopMode = tab.isDesktopMode
-            )
+            if (userAgentString != resolvedUa) {
+                userAgentString = resolvedUa
+            }
             textZoom = tab.textZoom
             cacheMode = if (tab.isPrivate) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
         }
+        if (previousDesktopMode != null && previousDesktopMode != tab.isDesktopMode) {
+            webView.setInitialScale(0)
+        }
+        desktopModeByTab[tab.id] = tab.isDesktopMode
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, allowCookies)
     }
 
@@ -214,6 +228,12 @@ fun WebViewContainer(
                     if (!url.isNullOrBlank()) {
                         viewModel.onPageStarted(tab.id, url)
                         if (latestSettings[0].javaScriptEnabled) {
+                            if (isTabDesktopLive(tab.id)) {
+                                view?.evaluateJavascript(
+                                    ExtensionScripts.buildDesktopViewportScript(),
+                                    null
+                                )
+                            }
                             view?.evaluateJavascript(
                                 ExtensionScripts.buildTelemetryBootstrapScript(viewModel.bridgeSessionToken),
                                 null
@@ -233,6 +253,12 @@ fun WebViewContainer(
                         certificate = view.certificate
                     )
                     if (latestSettings[0].javaScriptEnabled) {
+                        if (isTabDesktopLive(tab.id)) {
+                            view.evaluateJavascript(
+                                ExtensionScripts.buildDesktopViewportScript(),
+                                null
+                            )
+                        }
                         view.evaluateJavascript(
                             ExtensionScripts.buildTelemetryBootstrapScript(viewModel.bridgeSessionToken),
                             null
@@ -301,7 +327,11 @@ fun WebViewContainer(
         webViewsByTab[tab.id] = webView
         container.addView(webView)
         if (!tab.isHome && UrlUtils.isAllowedNavigationUrl(tab.url)) {
-            webView.loadUrl(tab.url)
+            if (tab.isDesktopMode) {
+                webView.loadUrl(tab.url, UrlUtils.desktopModeHeaders(isDesktopMode = true))
+            } else {
+                webView.loadUrl(tab.url)
+            }
         }
         return webView
     }
@@ -312,7 +342,13 @@ fun WebViewContainer(
                 is WebViewCommand.LoadUrl -> {
                     val wv = webViewsByTab[command.tabId]
                     if (wv != null && UrlUtils.isAllowedNavigationUrl(command.url)) {
-                        wv.loadUrl(command.url)
+                        val tabObj = viewModel.tabs.value.firstOrNull { it.id == command.tabId }
+                        if (tabObj != null) configureWebViewSettings(wv, tabObj, latestSettings[0])
+                        if (tabObj?.isDesktopMode == true) {
+                            wv.loadUrl(command.url, UrlUtils.desktopModeHeaders(isDesktopMode = true))
+                        } else {
+                            wv.loadUrl(command.url)
+                        }
                     }
                 }
 
@@ -329,7 +365,37 @@ fun WebViewContainer(
                     if (wv != null) {
                         val tabObj = viewModel.tabs.value.firstOrNull { it.id == command.tabId }
                         if (tabObj != null) configureWebViewSettings(wv, tabObj, latestSettings[0])
-                        wv.reload()
+                        val currentUrl = wv.url
+                        if (tabObj?.isDesktopMode == true && !currentUrl.isNullOrBlank() && UrlUtils.isAllowedNavigationUrl(currentUrl)) {
+                            wv.loadUrl(currentUrl, UrlUtils.desktopModeHeaders(isDesktopMode = true, forceRefresh = true))
+                        } else {
+                            wv.reload()
+                        }
+                    }
+                }
+
+                is WebViewCommand.ApplyDesktopMode -> {
+                    val wv = webViewsByTab[command.tabId]
+                    if (wv != null) {
+                        val tabObj = viewModel.tabs.value.firstOrNull { it.id == command.tabId }
+                        val effectiveTab = (tabObj ?: BrowserTab(id = command.tabId, url = command.targetUrl))
+                            .copy(isDesktopMode = command.isDesktopMode, url = command.targetUrl)
+                        configureWebViewSettings(wv, effectiveTab, latestSettings[0])
+                        wv.stopLoading()
+                        wv.setInitialScale(0)
+                        wv.clearCache(false)
+                        val reloadUrl = command.targetUrl.ifBlank { wv.url.orEmpty() }
+                        if (UrlUtils.isAllowedNavigationUrl(reloadUrl)) {
+                            wv.loadUrl(
+                                reloadUrl,
+                                UrlUtils.desktopModeHeaders(
+                                    isDesktopMode = command.isDesktopMode,
+                                    forceRefresh = true
+                                )
+                            )
+                        } else {
+                            wv.reload()
+                        }
                     }
                 }
 
@@ -496,6 +562,7 @@ fun WebViewContainer(
                 }
 
                 is WebViewCommand.DestroyTab -> {
+                    desktopModeByTab.remove(command.tabId)
                     webViewsByTab.remove(command.tabId)?.let { wv ->
                         (wv.parent as? ViewGroup)?.removeView(wv)
                         wv.removeJavascriptInterface("VulpisDevBridge")
@@ -522,6 +589,7 @@ fun WebViewContainer(
                 wv.destroy()
             }
             webViewsByTab.clear()
+            desktopModeByTab.clear()
         }
     }
 
@@ -542,7 +610,11 @@ fun WebViewContainer(
                 if ((loadedUrl.isNullOrBlank() || loadedUrl == "about:blank") &&
                     UrlUtils.isAllowedNavigationUrl(activeTab.url)
                 ) {
-                    activeWebView.loadUrl(activeTab.url)
+                    if (activeTab.isDesktopMode) {
+                        activeWebView.loadUrl(activeTab.url, UrlUtils.desktopModeHeaders(isDesktopMode = true))
+                    } else {
+                        activeWebView.loadUrl(activeTab.url)
+                    }
                 }
             }
             webViewsByTab.forEach { (tabId, wv) ->

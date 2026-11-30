@@ -173,6 +173,60 @@ object ExtensionScripts {
      * Injected into every loaded page to instrument fetch(), XMLHttpRequest, Performance timings,
      * Storage snapshots, and DOM inspection. Protected by a per-session random bridgeToken nonce.
      */
+    fun buildDesktopViewportScript(): String = """
+        (function() {
+          try {
+            var DESKTOP_WIDTH = 1280;
+            var TARGET_CONTENT = 'width=' + DESKTOP_WIDTH + ', user-scalable=yes';
+            function applyDesktopViewport() {
+              var head = document.head || document.getElementsByTagName('head')[0] || document.documentElement;
+              if (!head) return;
+              var metas = document.querySelectorAll('meta[name="viewport"], meta[name="Viewport"], meta[name="VIEWPORT"]');
+              if (metas.length === 0) {
+                var meta = document.createElement('meta');
+                meta.setAttribute('name', 'viewport');
+                meta.setAttribute('content', TARGET_CONTENT);
+                head.appendChild(meta);
+              } else {
+                for (var i = 0; i < metas.length; i++) {
+                  if (metas[i].getAttribute('content') !== TARGET_CONTENT) {
+                    metas[i].setAttribute('content', TARGET_CONTENT);
+                  }
+                }
+              }
+            }
+            try {
+              Object.defineProperty(navigator, 'platform', {
+                get: function() { return 'Linux x86_64'; },
+                configurable: true
+              });
+              Object.defineProperty(navigator, 'maxTouchPoints', {
+                get: function() { return 0; },
+                configurable: true
+              });
+            } catch (e) {}
+            applyDesktopViewport();
+            if (document.readyState === 'loading') {
+              document.addEventListener('DOMContentLoaded', applyDesktopViewport, { once: true });
+            }
+            if (!window.__vulpisDesktopViewportObs && typeof MutationObserver === 'function') {
+              window.__vulpisDesktopViewportObs = new MutationObserver(function() {
+                applyDesktopViewport();
+              });
+              var root = document.head || document.documentElement;
+              if (root) {
+                window.__vulpisDesktopViewportObs.observe(root, {
+                  childList: true,
+                  subtree: true,
+                  attributes: true,
+                  attributeFilter: ['content']
+                });
+              }
+            }
+          } catch (e) {}
+        })();
+    """.trimIndent()
+
     fun buildTelemetryBootstrapScript(bridgeToken: String): String {
         val safeToken = bridgeToken.replace("'", "")
         return """
@@ -226,13 +280,14 @@ object ExtensionScripts {
                           responseBody: txt ? txt.slice(0, 3000) : ''
                         });
                       }).catch(function() {
+                        var cl = parseInt(respHeaders['content-length'] || '0', 10) || 0;
                         send('xhr_fetch', {
                           url: resp.url || reqUrl,
                           method: method,
                           status: resp.status,
                           statusText: resp.statusText || '',
                           durationMs: duration,
-                          sizeBytes: 0,
+                          sizeBytes: cl,
                           mimeType: mime,
                           requestHeaders: reqHeaders,
                           responseHeaders: respHeaders,
@@ -336,24 +391,99 @@ object ExtensionScripts {
                   });
                 } catch(e) {}
               });
-              if (window.console && console.error) {
-                var origErr = console.error;
-                console.error = function() {
-                  try {
-                    var args = Array.prototype.slice.call(arguments);
-                    var msg = args.map(function(a) { return (a && a.message) ? a.message : String(a); }).join(' ');
-                    var errObj = args.find(function(a) { return a && a.stack; });
-                    var stack = errObj ? String(errObj.stack).slice(0, 1500) : (new Error().stack || '').split('\n').slice(2, 8).join('\n');
-                    send('console_stack', {
-                      severity: 'ERROR',
-                      message: msg.slice(0, 1000),
-                      source: location.href,
-                      lineNumber: 0,
-                      stackTrace: stack
-                    });
-                  } catch(e) {}
-                  return origErr.apply(console, arguments);
+              if (window.console && !window.__vulpisConsoleHooked) {
+                window.__vulpisConsoleHooked = true;
+                var formatArg = function(a) {
+                  if (a === null) return 'null';
+                  if (a === undefined) return 'undefined';
+                  if (typeof a === 'string') return a;
+                  if (a instanceof Error) return a.name + ': ' + a.message;
+                  if (typeof a === 'object') {
+                    try {
+                      var seen = [];
+                      return JSON.stringify(a, function(k, v) {
+                        if (typeof v === 'object' && v !== null) {
+                          if (seen.indexOf(v) !== -1) return '[Circular]';
+                          seen.push(v);
+                        }
+                        return v;
+                      });
+                    } catch(e) { return String(a); }
+                  }
+                  return String(a);
                 };
+                var wrapConsole = function(methodName, severityName, includeStack) {
+                  var orig = console[methodName];
+                  if (typeof orig !== 'function') return;
+                  console[methodName] = function() {
+                    try {
+                      var args = Array.prototype.slice.call(arguments);
+                      var msg = args.map(formatArg).join(' ');
+                      var stack = '';
+                      if (includeStack) {
+                        var errObj = args.find(function(a) { return a && a.stack; });
+                        stack = errObj ? String(errObj.stack).slice(0, 1500) : (new Error().stack || '').split('\n').slice(2, 8).join('\n');
+                      }
+                      send('console_stack', {
+                        severity: severityName,
+                        message: msg.slice(0, 1500),
+                        source: location.href,
+                        lineNumber: 0,
+                        stackTrace: stack
+                      });
+                    } catch(e) {}
+                    return orig.apply(console, arguments);
+                  };
+                };
+                wrapConsole('log', 'LOG', false);
+                wrapConsole('debug', 'LOG', false);
+                wrapConsole('info', 'INFO', false);
+                wrapConsole('table', 'INFO', false);
+                wrapConsole('warn', 'WARN', true);
+                wrapConsole('error', 'ERROR', true);
+                if (typeof console.assert === 'function') {
+                  var origAssert = console.assert;
+                  console.assert = function(cond) {
+                    if (!cond) {
+                      try {
+                        var rest = Array.prototype.slice.call(arguments, 1);
+                        var msg = 'Assertion failed' + (rest.length ? ': ' + rest.map(formatArg).join(' ') : '');
+                        send('console_stack', {
+                          severity: 'ERROR',
+                          message: msg.slice(0, 1500),
+                          source: location.href,
+                          lineNumber: 0,
+                          stackTrace: (new Error().stack || '').split('\n').slice(2, 8).join('\n')
+                        });
+                      } catch(e) {}
+                    }
+                    return origAssert.apply(console, arguments);
+                  };
+                }
+              }
+
+              // Real-time Resource Timing observer for incoming asset byte volume
+              if (!window.__vulpisResObsHooked && typeof PerformanceObserver === 'function') {
+                window.__vulpisResObsHooked = true;
+                try {
+                  var resObs = new PerformanceObserver(function(list) {
+                    var entries = list.getEntries ? list.getEntries() : [];
+                    for (var i = 0; i < entries.length; i++) {
+                      var r = entries[i];
+                      var initType = String(r.initiatorType || 'other').toLowerCase();
+                      if (initType === 'fetch' || initType === 'xmlhttprequest') continue;
+                      var bytes = Math.max(0, Math.round(r.transferSize || r.encodedBodySize || r.decodedBodySize || 0));
+                      if (bytes <= 0 || !r.name) continue;
+                      send('resource_timing', {
+                        url: String(r.name).slice(0, 500),
+                        initiatorType: initType,
+                        durationMs: Math.max(0, Math.round(r.duration || 0)),
+                        sizeBytes: bytes
+                      });
+                    }
+                  });
+                  resObs.observe({ type: 'resource', buffered: true });
+                } catch(e) {}
               }
 
               // Expose helper collectors

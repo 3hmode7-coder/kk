@@ -61,6 +61,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -206,19 +209,18 @@ fun BrowserScreen(
             topBar = {
                 CrystalTopAddressBar(
                     activeTab = activeTab,
+                    tabCount = tabs.size,
+                    onOpenTabs = { viewModel.setOverlay(ActiveOverlay.TABS) },
                     onNavigate = viewModel::navigateActiveTab,
                     onReloadOrStop = viewModel::reloadOrStop
                 )
             }
         ) { innerPadding ->
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                val viewportWidth = maxWidth
-                val viewportHeight = maxHeight
-
                 // Full-width Browser + Find in Page + DevTools split canvas
                 Column(
                     modifier = Modifier
@@ -313,10 +315,8 @@ fun BrowserScreen(
                         }
                 }
 
-                // Floating draggable Liquid Glass orb + expandable action hub
+                // Fixed Floating Liquid Glass orb + expandable action hub
                 FloatingToolsOverlay(
-                    maxWidth = viewportWidth,
-                    maxHeight = viewportHeight,
                     isOpen = isFloatingMenuOpen,
                     onToggleOpen = { isFloatingMenuOpen = !isFloatingMenuOpen },
                     onDismiss = { isFloatingMenuOpen = false },
@@ -517,6 +517,8 @@ private fun CrystalFindInPageBar(
 @Composable
 private fun CrystalTopAddressBar(
     activeTab: BrowserTab,
+    tabCount: Int,
+    onOpenTabs: () -> Unit,
     onNavigate: (String) -> Unit,
     onReloadOrStop: () -> Unit
 ) {
@@ -650,6 +652,39 @@ private fun CrystalTopAddressBar(
                                 )
                             }
                         }
+                    }
+                }
+
+                // Top Bar Obsidian Glass Tab Switcher Button (48dp touch target)
+                val tabTint = if (activeTab.isPrivate) PrivateViolet else MaterialTheme.colorScheme.onSurface
+                val tabsDesc = stringResource(R.string.cd_tabs_button)
+                IconButton(
+                    onClick = onOpenTabs,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.45f))
+                        .border(
+                            width = 1.dp,
+                            color = if (activeTab.isPrivate) PrivateViolet.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .semantics { contentDescription = tabsDesc }
+                        .testTag("toolbar_tabs_btn")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .border(1.7.dp, tabTint, RoundedCornerShape(7.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (tabCount > 99) "∞" else tabCount.toString(),
+                            style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold),
+                            color = tabTint,
+                            maxLines = 1
+                        )
                     }
                 }
             }

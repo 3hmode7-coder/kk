@@ -17,16 +17,78 @@ object UrlUtils {
         "Mozilla/5.0 (Android 14; Mobile; rv:132.0) Gecko/132.0 Firefox/132.0"
     const val UA_FIREFOX_DESKTOP =
         "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0"
+    const val UA_CHROME_DESKTOP =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     const val UA_CHROME_MOBILE =
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
     fun resolveUserAgent(preset: String, isDesktopMode: Boolean): String {
-        if (isDesktopMode) return UA_FIREFOX_DESKTOP
+        if (isDesktopMode) {
+            return if (preset == "FIREFOX_DESKTOP") UA_FIREFOX_DESKTOP else UA_CHROME_DESKTOP
+        }
         return when (preset) {
             "FIREFOX_DESKTOP" -> UA_FIREFOX_DESKTOP
             "CHROME_MOBILE" -> UA_CHROME_MOBILE
             else -> UA_FIREFOX_ANDROID
         }
+    }
+
+    /**
+     * Converts mobile-only subdomains (e.g. m.youtube.com, en.m.wikipedia.org, mobile.twitter.com)
+     * into their canonical desktop URLs while keeping path, query, and fragment intact.
+     */
+    fun toDesktopUrl(rawUrl: String): String {
+        if (!isAllowedNavigationUrl(rawUrl)) return rawUrl
+        return runCatching {
+            val uri = Uri.parse(rawUrl)
+            val host = uri.host?.lowercase(Locale.US) ?: return rawUrl
+            val desktopHost = when {
+                host == "m.youtube.com" -> "www.youtube.com"
+                host == "m.facebook.com" || host == "mbasic.facebook.com" || host == "touch.facebook.com" ->
+                    "www.facebook.com"
+                host == "mobile.twitter.com" || host == "m.twitter.com" -> "twitter.com"
+                host == "mobile.x.com" || host == "m.x.com" -> "x.com"
+                host.contains(".m.wikipedia.org") -> host.replace(".m.wikipedia.org", ".wikipedia.org")
+                host.startsWith("m.") && host.count { it == '.' } >= 2 -> host.removePrefix("m.")
+                host.startsWith("mobile.") && host.count { it == '.' } >= 2 -> host.removePrefix("mobile.")
+                else -> host
+            }
+
+            val builder = uri.buildUpon()
+            if (desktopHost != host) {
+                val authority = if (uri.port != -1) "$desktopHost:${uri.port}" else desktopHost
+                builder.encodedAuthority(authority)
+            }
+
+            // Strip YouTube mobile lock query parameter (app=m) if present
+            if (desktopHost.endsWith("youtube.com") && uri.queryParameterNames.contains("app")) {
+                builder.clearQuery()
+                for (name in uri.queryParameterNames) {
+                    if (name.equals("app", ignoreCase = true)) continue
+                    for (value in uri.getQueryParameters(name)) {
+                        builder.appendQueryParameter(name, value)
+                    }
+                }
+            }
+
+            builder.build().toString()
+        }.getOrDefault(rawUrl)
+    }
+
+    fun desktopModeHeaders(isDesktopMode: Boolean, forceRefresh: Boolean = false): Map<String, String> {
+        val headers = LinkedHashMap<String, String>(4)
+        if (isDesktopMode) {
+            headers["Sec-CH-UA-Mobile"] = "?0"
+            headers["Sec-CH-UA-Platform"] = "\"Linux\""
+        } else {
+            headers["Sec-CH-UA-Mobile"] = "?1"
+            headers["Sec-CH-UA-Platform"] = "\"Android\""
+        }
+        if (forceRefresh) {
+            headers["Cache-Control"] = "no-cache"
+            headers["Pragma"] = "no-cache"
+        }
+        return headers
     }
 
     /**
