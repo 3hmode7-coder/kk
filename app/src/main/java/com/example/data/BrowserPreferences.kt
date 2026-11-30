@@ -15,6 +15,10 @@ data class BrowserSettings(
     val themeMode: String = "DARK",
     val languageCode: String = "ar",
     val searchEngine: String = "DUCKDUCKGO",
+    val wallpaper: String = "AURORA",
+    val vpnDnsProfile: String = "CLOUDFLARE",
+    val vpnProxyHost: String = "",
+    val vpnProxyPort: String = "",
     val defaultDesktopMode: Boolean = false,
     val autoRecordNetwork: Boolean = true,
     val javaScriptEnabled: Boolean = true,
@@ -28,6 +32,10 @@ class BrowserPreferences(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val LANGUAGE_CODE = stringPreferencesKey("language_code")
         val SEARCH_ENGINE = stringPreferencesKey("search_engine")
+        val WALLPAPER = stringPreferencesKey("browser_wallpaper")
+        val VPN_DNS_PROFILE = stringPreferencesKey("vpn_dns_profile")
+        val VPN_PROXY_HOST = stringPreferencesKey("vpn_proxy_host")
+        val VPN_PROXY_PORT = stringPreferencesKey("vpn_proxy_port")
         val DESKTOP_MODE = booleanPreferencesKey("default_desktop_mode")
         val AUTO_RECORD_NETWORK = booleanPreferencesKey("auto_record_network")
         val JS_ENABLED = booleanPreferencesKey("js_enabled")
@@ -43,6 +51,10 @@ class BrowserPreferences(private val context: Context) {
             themeMode = resolvedThemeMode,
             languageCode = prefs[Keys.LANGUAGE_CODE] ?: "ar",
             searchEngine = prefs[Keys.SEARCH_ENGINE] ?: "DUCKDUCKGO",
+            wallpaper = prefs[Keys.WALLPAPER] ?: "AURORA",
+            vpnDnsProfile = prefs[Keys.VPN_DNS_PROFILE] ?: "CLOUDFLARE",
+            vpnProxyHost = prefs[Keys.VPN_PROXY_HOST] ?: "",
+            vpnProxyPort = prefs[Keys.VPN_PROXY_PORT] ?: "",
             defaultDesktopMode = prefs[Keys.DESKTOP_MODE] ?: false,
             autoRecordNetwork = prefs[Keys.AUTO_RECORD_NETWORK] ?: true,
             javaScriptEnabled = prefs[Keys.JS_ENABLED] ?: true,
@@ -81,6 +93,25 @@ class BrowserPreferences(private val context: Context) {
     suspend fun setSearchEngine(engineCode: String) {
         context.vulpisDataStore.edit {
             it[Keys.SEARCH_ENGINE] = engineCode.uppercase()
+        }
+    }
+
+    suspend fun setWallpaper(wallpaperCode: String) {
+        context.vulpisDataStore.edit {
+            it[Keys.WALLPAPER] = wallpaperCode.uppercase()
+        }
+    }
+
+    suspend fun setVpnDnsProfile(profileCode: String) {
+        context.vulpisDataStore.edit {
+            it[Keys.VPN_DNS_PROFILE] = profileCode.uppercase()
+        }
+    }
+
+    suspend fun setVpnProxyConfig(host: String, port: String) {
+        context.vulpisDataStore.edit {
+            it[Keys.VPN_PROXY_HOST] = host.trim()
+            it[Keys.VPN_PROXY_PORT] = port.trim()
         }
     }
 

@@ -38,7 +38,21 @@ enum class ActiveOverlay {
     SETTINGS,
     NETWORK_LOGS_SCREEN,
     API_COMPOSER,
-    BROWSER_MANAGER
+    BROWSER_MANAGER,
+    VPN,
+    WALLPAPER_PICKER
+}
+
+enum class BrowserWallpaper(val code: String) {
+    AURORA("AURORA"),
+    LIQUID_VIOLET("LIQUID_VIOLET"),
+    EMBER_DUNES("EMBER_DUNES"),
+    OBSIDIAN("OBSIDIAN");
+
+    companion object {
+        fun fromCode(code: String?): BrowserWallpaper =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: AURORA
+    }
 }
 
 enum class ConsoleSeverity {

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
@@ -96,6 +97,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.engine.ActiveOverlay
 import com.example.engine.BrowserTab
+import com.example.engine.BrowserWallpaper
 import com.example.engine.DevToolsDockState
 import com.example.engine.FindInPageState
 import com.example.engine.HOME_URL
@@ -103,6 +105,7 @@ import com.example.engine.OmniboxSuggestionType
 import com.example.engine.PageCaptureHelper
 import com.example.engine.SearchEngine
 import com.example.engine.UrlUtils
+import com.example.engine.VulpisVpnService
 import com.example.ui.components.ApiComposerSheet
 import com.example.ui.components.BrowserManagerSheet
 import com.example.ui.components.DevToolsPanel
@@ -113,7 +116,12 @@ import com.example.ui.components.NetworkDetailSheet
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.StartPage
 import com.example.ui.components.TabsSwitcherSheet
+import com.example.ui.components.VpnControlSheet
+import com.example.ui.components.WallpaperPickerSheet
 import com.example.ui.components.WebViewContainer
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import com.example.ui.theme.DevCyan
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.GlassSurface
@@ -140,6 +148,8 @@ fun BrowserScreen(
     val sitePermissions by viewModel.sitePermissions.collectAsStateWithLifecycle()
     val savedSessions by viewModel.savedSessions.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val sessionStats by viewModel.sessionStats.collectAsStateWithLifecycle()
+    val vpnState by VulpisVpnService.state.collectAsStateWithLifecycle()
 
     val dockState by viewModel.devToolsDockState.collectAsStateWithLifecycle()
     val selectedDevToolsTab by viewModel.selectedDevToolsTab.collectAsStateWithLifecycle()
@@ -170,11 +180,11 @@ fun BrowserScreen(
     val context = LocalContext.current
     val view = LocalView.current
     var isFloatingMenuOpen by remember { mutableStateOf(false) }
-    var isAddressBarRevealed by remember { mutableStateOf(false) }
+    var isAddressBarRevealed by remember { mutableStateOf(true) }
 
-    // Automatically enter full-screen mode whenever a website opens or changes
-    LaunchedEffect(activeTab.id, activeTab.url) {
-        isAddressBarRevealed = false
+    // Ensure the top search/address bar is visible when switching tabs
+    LaunchedEffect(activeTab.id) {
+        isAddressBarRevealed = true
     }
 
     val showTopAddressBar = activeTab.isHome || isAddressBarRevealed
@@ -227,6 +237,9 @@ fun BrowserScreen(
     val activeSearchEngine = remember(settings.searchEngine) {
         SearchEngine.fromCode(settings.searchEngine)
     }
+    val activeWallpaper = remember(settings.wallpaper) {
+        BrowserWallpaper.fromCode(settings.wallpaper)
+    }
 
     val visibleNetworkLogs = remember(allNetworkLogs, activeTab.id, showAllStoredNetworkLogs) {
         if (showAllStoredNetworkLogs) allNetworkLogs
@@ -251,7 +264,7 @@ fun BrowserScreen(
     BackHandler(
         enabled = findInPageState.isOpen ||
             isFloatingMenuOpen ||
-            isAddressBarRevealed ||
+            !isAddressBarRevealed ||
             activeOverlay != ActiveOverlay.NONE ||
             selectedRequestId != null ||
             dockState != DevToolsDockState.CLOSED ||
@@ -262,7 +275,7 @@ fun BrowserScreen(
             activeOverlay != ActiveOverlay.NONE -> viewModel.setOverlay(ActiveOverlay.NONE)
             findInPageState.isOpen -> viewModel.closeFindInPage()
             isFloatingMenuOpen -> isFloatingMenuOpen = false
-            isAddressBarRevealed -> isAddressBarRevealed = false
+            !isAddressBarRevealed -> isAddressBarRevealed = true
             dockState != DevToolsDockState.CLOSED -> viewModel.closeDevTools()
             else -> viewModel.goBack()
         }
@@ -272,6 +285,31 @@ fun BrowserScreen(
         isPrivateMode = activeTab.isPrivate,
         modifier = Modifier.fillMaxSize()
     ) {
+        val wallpaperDrawable = when (activeWallpaper) {
+            BrowserWallpaper.AURORA -> R.drawable.img_bg_obsidian_aurora_1796020268180
+            BrowserWallpaper.LIQUID_VIOLET -> R.drawable.img_bg_liquid_violet_1796020292840
+            BrowserWallpaper.EMBER_DUNES -> R.drawable.img_bg_ember_dunes_1796020268066
+            BrowserWallpaper.OBSIDIAN -> null
+        }
+        if (wallpaperDrawable != null) {
+            Image(
+                painter = painterResource(id = wallpaperDrawable),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alpha = 0.65f
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f)),
+                            radius = 1400f
+                        )
+                    )
+            )
+        }
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = {
@@ -298,8 +336,9 @@ fun BrowserScreen(
                         history = history,
                         searchEngine = activeSearchEngine,
                         onOpenTabs = { viewModel.setOverlay(ActiveOverlay.TABS) },
+                        onHome = { viewModel.navigateActiveTab(HOME_URL) },
                         onNavigate = { target ->
-                            isAddressBarRevealed = false
+                            isAddressBarRevealed = true
                             viewModel.navigateActiveTab(target)
                         },
                         onReloadOrStop = viewModel::reloadOrStop,
@@ -366,6 +405,18 @@ fun BrowserScreen(
                             if (activeTab.isHome) {
                                 StartPage(
                                     isPrivateTab = activeTab.isPrivate,
+                                    bookmarks = bookmarks,
+                                    recentHistory = history,
+                                    sessionStats = sessionStats,
+                                    vpnState = vpnState,
+                                    trackerShieldEnabled = settings.trackerShieldEnabled,
+                                    onNavigateUrl = viewModel::navigateActiveTab,
+                                    onOpenDevTools = viewModel::toggleDevTools,
+                                    onOpenApiComposer = { viewModel.openApiComposer() },
+                                    onOpenVpn = { viewModel.setOverlay(ActiveOverlay.VPN) },
+                                    onOpenWallpaper = { viewModel.setOverlay(ActiveOverlay.WALLPAPER_PICKER) },
+                                    onOpenBookmarks = { viewModel.setOverlay(ActiveOverlay.LIBRARY) },
+                                    onScanQr = ::launchQrCodeScanner,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else if (!showTopAddressBar && activeTab.isLoading && activeTab.progress in 1..99) {
@@ -469,13 +520,27 @@ fun BrowserScreen(
                     onCaptureScreenshot = viewModel::captureActivePageScreenshot,
                     onSavePdf = viewModel::saveActivePageAsPdf,
                     isAddressBarVisible = showTopAddressBar,
-                    onToggleAddressBar = { isAddressBarRevealed = !isAddressBarRevealed }
+                    onToggleAddressBar = { isAddressBarRevealed = !isAddressBarRevealed },
+                    onOpenVpn = { viewModel.setOverlay(ActiveOverlay.VPN) },
+                    onOpenWallpaper = { viewModel.setOverlay(ActiveOverlay.WALLPAPER_PICKER) }
                 )
             }
         }
 
         // Overlays
         when (activeOverlay) {
+            ActiveOverlay.VPN -> VpnControlSheet(
+                vpnState = vpnState,
+                onSelectDnsProfile = viewModel::setVpnDnsProfile,
+                onUpdateProxyConfig = viewModel::setVpnProxyConfig,
+                onDismiss = { viewModel.setOverlay(ActiveOverlay.NONE) }
+            )
+
+            ActiveOverlay.WALLPAPER_PICKER -> WallpaperPickerSheet(
+                currentWallpaper = activeWallpaper,
+                onSelectWallpaper = { wp -> viewModel.setWallpaper(wp.code) },
+                onDismiss = { viewModel.setOverlay(ActiveOverlay.NONE) }
+            )
             ActiveOverlay.EXTENSIONS -> ExtensionsSheet(
                 extensions = extensions,
                 onToggleExtension = viewModel::toggleExtension,
@@ -651,6 +716,7 @@ private fun CrystalTopAddressBar(
     history: List<HistoryEntity>,
     searchEngine: SearchEngine,
     onOpenTabs: () -> Unit,
+    onHome: () -> Unit = {},
     onNavigate: (String) -> Unit,
     onReloadOrStop: () -> Unit,
     onScanQr: () -> Unit,
@@ -678,10 +744,10 @@ private fun CrystalTopAddressBar(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         GlassSurface(
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(22.dp),
             accentColor = if (activeTab.isPrivate) PrivateViolet else null,
             elevated = true,
             modifier = Modifier.fillMaxWidth()
@@ -689,17 +755,17 @@ private fun CrystalTopAddressBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                    .padding(horizontal = 5.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 // Minimalist Liquid Glass omnibox capsule (Dark & Light adaptive)
                 val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.background.copy(alpha = if (isDark) 0.52f else 0.78f))
                         .border(
                             width = 1.dp,
@@ -797,6 +863,22 @@ private fun CrystalTopAddressBar(
                             }
                         }
 
+                        if (isFocused && urlInput.isNotEmpty()) {
+                            IconButton(
+                                onClick = { urlInput = "" },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .testTag("toolbar_clear_url_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = strings.actionClose,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
                         if (activeTab.isHome || isFocused) {
                             IconButton(
                                 onClick = {
@@ -805,26 +887,41 @@ private fun CrystalTopAddressBar(
                                     onScanQr()
                                 },
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(32.dp)
                                     .testTag("toolbar_qr_btn")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.QrCodeScanner,
                                     contentDescription = strings.actionScanQr,
                                     tint = DevCyan,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         } else {
                             IconButton(
                                 onClick = onReloadOrStop,
-                                modifier = Modifier.size(34.dp).testTag("toolbar_reload_btn")
+                                modifier = Modifier.size(32.dp).testTag("toolbar_reload_btn")
                             ) {
                                 Icon(
                                     imageVector = if (activeTab.isLoading) Icons.Default.Close else Icons.Default.Refresh,
                                     contentDescription = if (activeTab.isLoading) stringResource(R.string.action_stop) else stringResource(R.string.action_reload),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    isFocused = false
+                                    focusManager.clearFocus()
+                                    onHome()
+                                },
+                                modifier = Modifier.size(32.dp).testTag("toolbar_home_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Home,
+                                    contentDescription = strings.actionHome,
+                                    tint = EmberOrange,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                             IconButton(
@@ -833,27 +930,27 @@ private fun CrystalTopAddressBar(
                                     focusManager.clearFocus()
                                     onCollapseToFullScreen()
                                 },
-                                modifier = Modifier.size(34.dp).testTag("toolbar_fullscreen_btn")
+                                modifier = Modifier.size(32.dp).testTag("toolbar_fullscreen_btn")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Fullscreen,
                                     contentDescription = strings.actionFullScreen,
                                     tint = DevCyan,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
                     }
                 }
 
-                // Top Bar Obsidian Glass Tab Switcher Button (48dp touch target)
+                // Top Bar Obsidian Glass Tab Switcher Button
                 val tabTint = if (activeTab.isPrivate) PrivateViolet else MaterialTheme.colorScheme.onSurface
                 val tabsDesc = stringResource(R.string.cd_tabs_button)
                 IconButton(
                     onClick = onOpenTabs,
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.background.copy(alpha = 0.45f))
                         .border(
                             width = 1.dp,

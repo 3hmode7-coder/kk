@@ -1643,6 +1643,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (!tab.isHome) _webCommands.tryEmit(WebViewCommand.Reload(tab.id))
     }
 
+    fun setWallpaper(wallpaperCode: String) = viewModelScope.launch {
+        repository.setWallpaper(wallpaperCode)
+        emitSnackbar("تم تغيير خلفية المتصفح")
+    }
+
+    fun setVpnDnsProfile(profileCode: String) = viewModelScope.launch {
+        repository.setVpnDnsProfile(profileCode)
+        emitSnackbar("تم تحديث مزود DNS للـ VPN")
+    }
+
+    fun setVpnProxyConfig(host: String, port: String) = viewModelScope.launch {
+        repository.setVpnProxyConfig(host, port)
+        emitSnackbar("تم حفظ إعدادات بروكسي HTTP للـ VPN")
+    }
+
     fun setTrackerShieldEnabled(enabled: Boolean) = viewModelScope.launch {
         repository.setTrackerShieldEnabled(enabled)
         emitSnackbar(if (enabled) "تم تفعيل درع المتتبعات العام" else "تم إيقاف درع المتتبعات العام")

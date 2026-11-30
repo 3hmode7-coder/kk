@@ -162,7 +162,18 @@ data class AppStrings(
     val networkEmptyTitle: String,
     val networkEmptyFilteredTitle: String,
     val networkCaptureLiveBtn: String,
-    val toggleThemeContentDesc: String
+    val toggleThemeContentDesc: String,
+    val vpnTitle: String,
+    val vpnConnect: String,
+    val vpnDisconnect: String,
+    val vpnConnected: String,
+    val vpnDisconnected: String,
+    val vpnConnecting: String,
+    val wallpaperTitle: String,
+    val wallpaperAurora: String,
+    val wallpaperLiquidViolet: String,
+    val wallpaperEmberDunes: String,
+    val wallpaperObsidian: String
 ) {
     fun labelForDevToolsTab(tab: DevToolsTab): String = when (tab) {
         DevToolsTab.NETWORK -> tabNetwork
@@ -310,7 +321,18 @@ private val ArabicStrings = AppStrings(
     networkEmptyTitle = "قاعدة بيانات الشبكة فارغة حالياً",
     networkEmptyFilteredTitle = "لا توجد طلبات مطابقة للتصفية",
     networkCaptureLiveBtn = "التقاط فحص HTTP مباشر",
-    toggleThemeContentDesc = "تبديل المظهر الداكن والفاتح"
+    toggleThemeContentDesc = "تبديل المظهر الداكن والفاتح",
+    vpnTitle = "درع Vulpis VPN و DNS",
+    vpnConnect = "اتصال بالـ VPN",
+    vpnDisconnect = "قطع الاتصال",
+    vpnConnected = "متصل بأمان تام",
+    vpnDisconnected = "غير متصل",
+    vpnConnecting = "جاري إنشاء النفق الآمن...",
+    wallpaperTitle = "خلفيات المتصفح الفاخرة",
+    wallpaperAurora = "أورورا القطبية (Aurora)",
+    wallpaperLiquidViolet = "حرير البنفسج السائل",
+    wallpaperEmberDunes = "الكثبان البرونزية (Dunes)",
+    wallpaperObsidian = "فراغ الأوبسيديان الأسود"
 )
 
 private val EnglishStrings = AppStrings(
@@ -437,7 +459,18 @@ private val EnglishStrings = AppStrings(
     networkEmptyTitle = "Network database is empty",
     networkEmptyFilteredTitle = "No requests match this filter",
     networkCaptureLiveBtn = "Capture Live HTTP Probe",
-    toggleThemeContentDesc = "Toggle Dark and Light theme"
+    toggleThemeContentDesc = "Toggle Dark and Light theme",
+    vpnTitle = "Vulpis VPN & DNS Shield",
+    vpnConnect = "Connect VPN",
+    vpnDisconnect = "Disconnect",
+    vpnConnected = "Securely Connected",
+    vpnDisconnected = "Disconnected",
+    vpnConnecting = "Establishing secure tunnel...",
+    wallpaperTitle = "Luxury Browser Wallpapers",
+    wallpaperAurora = "Polar Aurora",
+    wallpaperLiquidViolet = "Liquid Violet Silk",
+    wallpaperEmberDunes = "Ember Dunes",
+    wallpaperObsidian = "Obsidian Void"
 )
 
 private val FrenchStrings = AppStrings(
@@ -564,7 +597,18 @@ private val FrenchStrings = AppStrings(
     networkEmptyTitle = "Journal réseau vide",
     networkEmptyFilteredTitle = "Aucune requête correspondante",
     networkCaptureLiveBtn = "Capturer une sonde HTTP",
-    toggleThemeContentDesc = "Basculer thème sombre et clair"
+    toggleThemeContentDesc = "Basculer thème sombre et clair",
+    vpnTitle = "Bouclier VPN & DNS Vulpis",
+    vpnConnect = "Connecter VPN",
+    vpnDisconnect = "Déconnecter",
+    vpnConnected = "Connecté en toute sécurité",
+    vpnDisconnected = "Déconnecté",
+    vpnConnecting = "Établissement du tunnel...",
+    wallpaperTitle = "Fonds d'écran du navigateur",
+    wallpaperAurora = "Aurore Boréale",
+    wallpaperLiquidViolet = "Soie Violette Liquide",
+    wallpaperEmberDunes = "Dunes de Braise",
+    wallpaperObsidian = "Vide d'Obsidienne"
 )
 
 private val SpanishStrings = AppStrings(
@@ -691,7 +735,18 @@ private val SpanishStrings = AppStrings(
     networkEmptyTitle = "La base de red está vacía",
     networkEmptyFilteredTitle = "Sin coincidencias",
     networkCaptureLiveBtn = "Capturar prueba HTTP",
-    toggleThemeContentDesc = "Cambiar tema oscuro y claro"
+    toggleThemeContentDesc = "Cambiar tema oscuro y claro",
+    vpnTitle = "Escudo VPN & DNS Vulpis",
+    vpnConnect = "Conectar VPN",
+    vpnDisconnect = "Desconectar",
+    vpnConnected = "Conectado de forma segura",
+    vpnDisconnected = "Desconectado",
+    vpnConnecting = "Estableciendo túnel seguro...",
+    wallpaperTitle = "Fondos de pantalla de lujo",
+    wallpaperAurora = "Aurora Polar",
+    wallpaperLiquidViolet = "Seda Violeta Líquida",
+    wallpaperEmberDunes = "Dunas de Brasa",
+    wallpaperObsidian = "Vacío de Obsidiana"
 )
 
 private val GermanStrings = AppStrings(
@@ -818,7 +873,18 @@ private val GermanStrings = AppStrings(
     networkEmptyTitle = "Netzwerkdatenbank ist leer",
     networkEmptyFilteredTitle = "Keine passenden Anfragen",
     networkCaptureLiveBtn = "Live-HTTP-Prüfung starten",
-    toggleThemeContentDesc = "Dunkles und helles Design umschalten"
+    toggleThemeContentDesc = "Dunkles und helles Design umschalten",
+    vpnTitle = "Vulpis VPN & DNS Schild",
+    vpnConnect = "VPN Verbinden",
+    vpnDisconnect = "Trennen",
+    vpnConnected = "Sicher Verbunden",
+    vpnDisconnected = "Getrennt",
+    vpnConnecting = "Sicherer Tunnel wird aufgebaut...",
+    wallpaperTitle = "Luxus Browser-Hintergründe",
+    wallpaperAurora = "Polarlichter (Aurora)",
+    wallpaperLiquidViolet = "Flüssige Violettseide",
+    wallpaperEmberDunes = "Glut-Dünen",
+    wallpaperObsidian = "Obsidian-Leere"
 )
 
 private val TurkishStrings = AppStrings(
@@ -945,7 +1011,18 @@ private val TurkishStrings = AppStrings(
     networkEmptyTitle = "Ağ veritabanı şu anda boş",
     networkEmptyFilteredTitle = "Filtreyle eşleşen istek yok",
     networkCaptureLiveBtn = "Canlı HTTP Testi Yakala",
-    toggleThemeContentDesc = "Koyu ve açık tema arasında geçiş yap"
+    toggleThemeContentDesc = "Koyu ve açık tema arasında geçiş yap",
+    vpnTitle = "Vulpis VPN & DNS Kalkanı",
+    vpnConnect = "VPN'e Bağlan",
+    vpnDisconnect = "Bağlantıyı Kes",
+    vpnConnected = "Güvenli Bağlandı",
+    vpnDisconnected = "Bağlı değil",
+    vpnConnecting = "Güvenli tünel kuruluyor...",
+    wallpaperTitle = "Tarayıcı Duvar Kağıtları",
+    wallpaperAurora = "Kutup Işıkları (Aurora)",
+    wallpaperLiquidViolet = "Sıvı Mor İpek",
+    wallpaperEmberDunes = "Köz Kumulları",
+    wallpaperObsidian = "Obsidiyen Boşluğu"
 )
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {

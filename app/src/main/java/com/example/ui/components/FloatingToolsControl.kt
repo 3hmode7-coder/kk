@@ -11,6 +11,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +61,8 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.VpnLock
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.HorizontalDivider
@@ -82,11 +85,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.engine.BrowserTab
 import com.example.ui.i18n.LocalAppStrings
@@ -98,8 +105,8 @@ import com.example.ui.theme.PrivateViolet
 import com.example.ui.theme.Status2xx
 
 /**
- * Floating VisionOS / iOS AssistiveTouch-inspired Liquid Glass action button
- * that keeps the full screen clear and expands into a glass command hub on tap.
+ * Compact, sleek Liquid Glass floating orb and action command hub anchored cleanly
+ * near the bottom-right corner without overwhelming the screen.
  */
 @Composable
 fun FloatingToolsOverlay(
@@ -137,10 +144,12 @@ fun FloatingToolsOverlay(
     onSavePdf: () -> Unit = {},
     isAddressBarVisible: Boolean = true,
     onToggleAddressBar: () -> Unit = {},
+    onOpenVpn: () -> Unit = {},
+    onOpenWallpaper: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize()) {
-        // Translucent backdrop scrim when expanded
+        // Subtle backdrop scrim when expanded
         AnimatedVisibility(
             visible = isOpen,
             enter = fadeIn(),
@@ -149,7 +158,7 @@ fun FloatingToolsOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.40f))
+                    .background(Color.Black.copy(alpha = 0.32f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -159,25 +168,25 @@ fun FloatingToolsOverlay(
             )
         }
 
-        // Expanded VisionOS Liquid Glass Menu Panel
+        // Compact Expanded Liquid Glass Menu Panel (Anchored Bottom-End)
         AnimatedVisibility(
             visible = isOpen,
             enter = fadeIn() + scaleIn(
-                initialScale = 0.90f,
-                transformOrigin = TransformOrigin(0.85f, 1f),
+                initialScale = 0.88f,
+                transformOrigin = TransformOrigin(0.92f, 1f),
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
                     stiffness = Spring.StiffnessMediumLow
                 )
-            ) + slideInVertically(initialOffsetY = { it / 6 }),
+            ) + slideInVertically(initialOffsetY = { it / 7 }),
             exit = fadeOut() + scaleOut(
-                targetScale = 0.92f,
-                transformOrigin = TransformOrigin(0.85f, 1f)
-            ) + slideOutVertically(targetOffsetY = { it / 6 }),
+                targetScale = 0.90f,
+                transformOrigin = TransformOrigin(0.92f, 1f)
+            ) + slideOutVertically(targetOffsetY = { it / 7 }),
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(start = 14.dp, end = 14.dp, bottom = 86.dp, top = 16.dp)
+                .padding(start = 12.dp, end = 12.dp, bottom = 74.dp, top = 12.dp)
         ) {
             FloatingToolsMenuCard(
                 activeTab = activeTab,
@@ -211,11 +220,13 @@ fun FloatingToolsOverlay(
                 onCaptureScreenshot = { onCaptureScreenshot(); onDismiss() },
                 onSavePdf = { onSavePdf(); onDismiss() },
                 isAddressBarVisible = isAddressBarVisible,
-                onToggleAddressBar = { onToggleAddressBar(); onDismiss() }
+                onToggleAddressBar = { onToggleAddressBar(); onDismiss() },
+                onOpenVpn = { onOpenVpn(); onDismiss() },
+                onOpenWallpaper = { onOpenWallpaper(); onDismiss() }
             )
         }
 
-        // Fixed Floating Liquid Glass Orb
+        // Sleek Compact Floating Liquid Glass Orb (50dp)
         FloatingToolsOrb(
             isOpen = isOpen,
             isPrivate = activeTab.isPrivate,
@@ -225,7 +236,7 @@ fun FloatingToolsOverlay(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = 18.dp)
+                .padding(end = 14.dp, bottom = 14.dp)
         )
     }
 }
@@ -260,12 +271,12 @@ private fun FloatingToolsOrb(
     ) {
         Box(
             modifier = Modifier
-                .size(58.dp)
+                .size(50.dp)
                 .shadow(
-                    elevation = if (isDark) 16.dp else 10.dp,
+                    elevation = if (isDark) 14.dp else 8.dp,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.75f else 0.18f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.85f else 0.22f)
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.72f else 0.16f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.82f else 0.20f)
                 )
                 .clip(CircleShape)
                 .background(
@@ -291,7 +302,7 @@ private fun FloatingToolsOrb(
                         colors = if (isDark) {
                             listOf(
                                 Color.White.copy(alpha = 0.55f),
-                                if (isPrivate) PrivateViolet.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f),
+                                if (isPrivate) PrivateViolet.copy(alpha = 0.55f) else DevCyan.copy(alpha = 0.45f),
                                 Color.White.copy(alpha = 0.08f)
                             )
                         } else {
@@ -308,43 +319,53 @@ private fun FloatingToolsOrb(
                 .testTag("floating_tools_orb"),
             contentAlignment = Alignment.Center
         ) {
-            // Subtle inner top specular reflection
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (isDark) 0.18f else 0.65f),
+                                Color.White.copy(alpha = if (isDark) 0.16f else 0.60f),
                                 Color.Transparent,
                                 Color.Transparent
                             )
                         )
                     )
             )
-            Icon(
-                imageVector = if (isOpen) Icons.Default.Close else Icons.Default.Apps,
-                contentDescription = stringResource(R.string.cd_floating_tools_button),
-                tint = accent,
-                modifier = Modifier
-                    .size(26.dp)
-                    .rotate(rotation)
-            )
+            if (isOpen) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.cd_floating_tools_button),
+                    tint = accent,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .rotate(rotation)
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = R.drawable.obsidian_black_icon_fg_1796023769313),
+                    contentDescription = stringResource(R.string.cd_floating_tools_button),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                )
+            }
         }
 
         if (!isOpen && (devToolsOpen || tabCount > 1)) {
             Surface(
                 shape = CircleShape,
                 color = if (devToolsOpen) DevCyan else PrivateViolet,
-                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.surface),
                 modifier = Modifier
                     .offset(x = 2.dp, y = (-2).dp)
-                    .size(20.dp)
+                    .size(18.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = tabCount.coerceAtMost(99).toString(),
-                        style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold),
+                        style = MonoSmallStyle.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
                         color = Color(0xFF070A12),
                         maxLines = 1
                     )
@@ -387,58 +408,80 @@ private fun FloatingToolsMenuCard(
     onCaptureScreenshot: () -> Unit,
     onSavePdf: () -> Unit,
     isAddressBarVisible: Boolean,
-    onToggleAddressBar: () -> Unit
+    onToggleAddressBar: () -> Unit,
+    onOpenVpn: () -> Unit,
+    onOpenWallpaper: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val accent = if (activeTab.isPrivate) PrivateViolet else null
 
     GlassSurface(
-        shape = RoundedCornerShape(30.dp),
+        shape = RoundedCornerShape(24.dp),
         accentColor = accent,
         elevated = true,
         modifier = Modifier
-            .widthIn(max = 390.dp)
+            .widthIn(max = 316.dp)
             .fillMaxWidth()
-            .heightIn(max = 520.dp)
+            .heightIn(max = 415.dp)
             .testTag("floating_tools_menu")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 11.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            // Header with quick 1-tap Dark/Light toggle & Close
+            // Compact Header with Wolf Emblem + Theme Toggle + Close
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = strings.floatingToolsTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (activeTab.isHome) strings.homePageLabel else activeTab.title.ifBlank { activeTab.url },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 220.dp)
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .border(1.2.dp, DevCyan, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.obsidian_black_icon_fg_1796023769313),
+                            contentDescription = "Aether X Emblem",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (activeTab.isHome) strings.homePageLabel else activeTab.title.ifBlank { activeTab.url },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 148.dp)
+                        )
+                    }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     IconButton(
                         onClick = onToggleTheme,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
                             .testTag("floating_theme_toggle_btn")
@@ -447,13 +490,13 @@ private fun FloatingToolsMenuCard(
                             imageVector = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
                             contentDescription = strings.toggleThemeContentDesc,
                             tint = if (isDark) EmberOrange else MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
                             .testTag("floating_menu_close_btn")
@@ -462,16 +505,16 @@ private fun FloatingToolsMenuCard(
                             imageVector = Icons.Default.Close,
                             contentDescription = strings.actionClose,
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
             }
 
-            // Quick Navigation Capsule Row
+            // Quick Navigation Capsule Row (4 compact chips)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 QuickNavChip(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
@@ -512,14 +555,14 @@ private fun FloatingToolsMenuCard(
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.24f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
 
-            // Section 1: Developer Tools
+            // Section 1: Developer Tools (4-in-a-row compact grid)
             FloatingSectionHeader(strings.sectionDevTools)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 FloatingActionTile(
                     icon = Icons.Default.DeveloperMode,
@@ -539,12 +582,6 @@ private fun FloatingToolsMenuCard(
                     testTag = "sidebar_network_db_btn",
                     modifier = Modifier.weight(1f)
                 )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
                 FloatingActionTile(
                     icon = Icons.Default.Api,
                     label = strings.actionApiComposer,
@@ -564,14 +601,14 @@ private fun FloatingToolsMenuCard(
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.24f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
 
-            // Section 2: Browser Management & Page Controls
+            // Section 2: Browser & Page Controls (3-column compact grid)
             FloatingSectionHeader(strings.sectionBrowserPage)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 FloatingActionTile(
                     icon = Icons.Default.Apps,
@@ -590,21 +627,6 @@ private fun FloatingToolsMenuCard(
                     testTag = "sidebar_new_tab_btn",
                     modifier = Modifier.weight(1f)
                 )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FloatingActionTile(
-                    icon = Icons.Default.Download,
-                    label = strings.actionDownloadsPermissions,
-                    accentColor = Color(0xFF60A5FA),
-                    badgeText = if (downloadsCount > 0) downloadsCount.coerceAtMost(99).toString() else null,
-                    onClick = onOpenBrowserManager,
-                    testTag = "sidebar_manager_btn",
-                    modifier = Modifier.weight(1f)
-                )
                 FloatingActionTile(
                     icon = Icons.Default.Bookmarks,
                     label = strings.bookmarksTitle,
@@ -617,8 +639,24 @@ private fun FloatingToolsMenuCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                FloatingActionTile(
+                    icon = Icons.Default.VpnLock,
+                    label = "VPN",
+                    accentColor = DevCyan,
+                    onClick = onOpenVpn,
+                    testTag = "sidebar_vpn_btn",
+                    modifier = Modifier.weight(1f)
+                )
+                FloatingActionTile(
+                    icon = Icons.Default.Wallpaper,
+                    label = strings.wallpaperTitle,
+                    accentColor = EmberOrange,
+                    onClick = onOpenWallpaper,
+                    testTag = "sidebar_wallpaper_btn",
+                    modifier = Modifier.weight(1f)
+                )
                 FloatingActionTile(
                     icon = Icons.Default.Computer,
                     label = strings.actionDesktopMode,
@@ -626,6 +664,21 @@ private fun FloatingToolsMenuCard(
                     active = activeTab.isDesktopMode,
                     onClick = onToggleDesktop,
                     testTag = "sidebar_desktop_btn",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FloatingActionTile(
+                    icon = Icons.Default.Download,
+                    label = strings.downloadsTabLabel,
+                    accentColor = Color(0xFF60A5FA),
+                    badgeText = if (downloadsCount > 0) downloadsCount.coerceAtMost(99).toString() else null,
+                    onClick = onOpenBrowserManager,
+                    testTag = "sidebar_manager_btn",
                     modifier = Modifier.weight(1f)
                 )
                 FloatingActionTile(
@@ -636,23 +689,6 @@ private fun FloatingToolsMenuCard(
                     testTag = "sidebar_qr_scan_btn",
                     modifier = Modifier.weight(1f)
                 )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (!activeTab.isHome) {
-                    FloatingActionTile(
-                        icon = if (isAddressBarVisible) Icons.Default.Fullscreen else Icons.Default.FullscreenExit,
-                        label = if (isAddressBarVisible) strings.actionFullScreen else strings.actionShowAddressBar,
-                        accentColor = DevCyan,
-                        active = !isAddressBarVisible,
-                        onClick = onToggleAddressBar,
-                        testTag = "sidebar_toggle_address_bar_btn",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
                 FloatingActionTile(
                     icon = Icons.Default.Settings,
                     label = strings.settingsTitle,
@@ -664,45 +700,53 @@ private fun FloatingToolsMenuCard(
             }
 
             if (!activeTab.isHome) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+
+                // Active Page Actions (3-column compact grid)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    QuickNavChip(
+                    FloatingActionTile(
+                        icon = if (isAddressBarVisible) Icons.Default.Fullscreen else Icons.Default.FullscreenExit,
+                        label = if (isAddressBarVisible) strings.actionFullScreen else strings.actionShowAddressBar,
+                        accentColor = DevCyan,
+                        active = !isAddressBarVisible,
+                        onClick = onToggleAddressBar,
+                        testTag = "sidebar_toggle_address_bar_btn",
+                        modifier = Modifier.weight(1f)
+                    )
+                    FloatingActionTile(
                         icon = Icons.Default.FindInPage,
                         label = strings.actionFindInPage,
-                        enabled = true,
                         accentColor = DevCyan,
                         onClick = onOpenFindInPage,
                         testTag = "sidebar_find_btn",
                         modifier = Modifier.weight(1f)
                     )
-                    QuickNavChip(
+                    FloatingActionTile(
                         icon = if (isBookmarked) Icons.Default.Star else Icons.Default.StarBorder,
                         label = strings.actionBookmarkPage,
-                        enabled = true,
-                        active = isBookmarked,
                         accentColor = EmberOrange,
+                        active = isBookmarked,
                         onClick = onToggleBookmark,
                         testTag = "sidebar_bookmark_btn",
                         modifier = Modifier.weight(1f)
                     )
-                    QuickNavChip(
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FloatingActionTile(
                         icon = Icons.Default.Share,
                         label = strings.actionShareUrl,
-                        enabled = true,
                         accentColor = MaterialTheme.colorScheme.onSurface,
                         onClick = onShareCurrentUrl,
                         testTag = "sidebar_share_btn",
                         modifier = Modifier.weight(1f)
                     )
-                }
-
-                // Page Export Tools: Screenshot PNG & Save as PDF
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
                     FloatingActionTile(
                         icon = Icons.Default.Screenshot,
                         label = strings.actionScreenshot,
@@ -721,47 +765,45 @@ private fun FloatingToolsMenuCard(
                     )
                 }
 
-                // Compact Text Zoom control bar
+                // Compact Text Zoom control bar (38dp height)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(13.dp))
                         .background(MaterialTheme.colorScheme.background.copy(alpha = 0.42f))
-                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 8.dp),
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(13.dp))
+                        .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     IconButton(
                         onClick = { onAdjustZoom(-10) },
-                        modifier = Modifier.size(44.dp).testTag("sidebar_zoom_out_btn")
+                        modifier = Modifier.size(34.dp).testTag("sidebar_zoom_out_btn")
                     ) {
                         Icon(
                             Icons.Default.ZoomOut,
                             contentDescription = stringResource(R.string.action_zoom_out),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                     Text(
                         text = "${strings.textZoomLabel}: ${activeTab.textZoom}%",
-                        style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold),
+                        style = MonoSmallStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
                         color = DevCyan
                     )
                     IconButton(
                         onClick = { onAdjustZoom(10) },
-                        modifier = Modifier.size(44.dp).testTag("sidebar_zoom_in_btn")
+                        modifier = Modifier.size(34.dp).testTag("sidebar_zoom_in_btn")
                     ) {
                         Icon(
                             Icons.Default.ZoomIn,
                             contentDescription = stringResource(R.string.action_zoom_in),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(2.dp))
         }
     }
 }
@@ -770,9 +812,9 @@ private fun FloatingToolsMenuCard(
 private fun FloatingSectionHeader(title: String) {
     Text(
         text = title,
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 4.dp)
+        modifier = Modifier.padding(horizontal = 2.dp)
     )
 }
 
@@ -787,20 +829,20 @@ private fun QuickNavChip(
     modifier: Modifier = Modifier,
     active: Boolean = false
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(13.dp)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val bg = if (active) accentColor.copy(alpha = 0.20f) else MaterialTheme.colorScheme.background.copy(alpha = if (isDark) 0.36f else 0.72f)
     val border = if (active) accentColor.copy(alpha = 0.55f) else if (isDark) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
 
     Column(
         modifier = modifier
-            .height(54.dp)
+            .height(44.dp)
             .clip(shape)
             .background(bg)
             .border(1.dp, border, shape)
             .clickable(enabled = enabled, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.42f)
-            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .alpha(if (enabled) 1f else 0.40f)
+            .padding(horizontal = 3.dp, vertical = 4.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -809,15 +851,16 @@ private fun QuickNavChip(
             imageVector = icon,
             contentDescription = label,
             tint = if (active) accentColor else accentColor.copy(alpha = 0.90f),
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(16.dp)
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(1.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
             color = if (active) accentColor else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
     }
 }
@@ -833,55 +876,67 @@ private fun FloatingActionTile(
     active: Boolean = false,
     badgeText: String? = null
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(14.dp)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val bg = if (active) accentColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.background.copy(alpha = if (isDark) 0.38f else 0.72f)
-    val border = if (active) accentColor.copy(alpha = 0.58f) else if (isDark) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+    val border = if (active) accentColor.copy(alpha = 0.58f) else if (isDark) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
 
-    Row(
+    Box(
         modifier = modifier
             .height(52.dp)
             .clip(shape)
             .background(bg)
             .border(1.dp, border, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
             .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(accentColor.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = accentColor,
-                modifier = Modifier.size(18.dp)
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(accentColor.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = accentColor,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = if (active) accentColor else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-            color = if (active) accentColor else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
+
         if (badgeText != null) {
             Surface(
-                shape = RoundedCornerShape(9.dp),
-                color = accentColor.copy(alpha = 0.22f)
+                shape = RoundedCornerShape(6.dp),
+                color = accentColor.copy(alpha = 0.25f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(1.dp)
             ) {
                 Text(
                     text = badgeText,
-                    style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold),
+                    style = MonoSmallStyle.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
                     color = accentColor,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                 )
             }
         }

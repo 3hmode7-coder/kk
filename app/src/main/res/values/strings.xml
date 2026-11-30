@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Vulpis Dev</string>
-    <string name="app_subtitle">متصفح المطورين ومحلل الشبكة</string>
+    <string name="app_name">Aether X</string>
+    <string name="app_subtitle">متصفح الزجاج المائع ومحلل الشبكة</string>
     <string name="url_bar_hint">ابحث أو أدخل عنوان موقع (URL)…</string>
     <string name="devtools_title">أدوات المطور</string>
     <string name="extensions_title">الإضافات (Add-ons)</string>

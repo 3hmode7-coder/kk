@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Vulpis Dev"
+rootProject.name = "Aether X"
 
 include(":app")

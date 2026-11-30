@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/img_vulpis_icon_fg_1795988010029"
+        android:drawable="@drawable/obsidian_black_icon_fg_1796023769313"
         android:gravity="center" />
 </layer-list>
