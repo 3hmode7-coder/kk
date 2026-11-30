@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Api
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ExpandLess
@@ -91,6 +92,7 @@ import com.example.engine.NetworkFilter
 import com.example.engine.NetworkPartitioner
 import com.example.engine.NetworkRequestLog
 import com.example.engine.PerformanceSnapshot
+import com.example.engine.PythonCodeGenerator
 import com.example.engine.SiteConnectionGroup
 import com.example.engine.StorageSnapshot
 import com.example.engine.UrlUtils
@@ -112,6 +114,7 @@ import com.example.ui.theme.StatusBlocked
 import com.example.ui.theme.StatusPending
 
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material3.Button
@@ -119,6 +122,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import com.example.engine.SecurityAuditSnapshot
 import com.example.engine.SourceBundleSnapshot
+import com.example.engine.ViewportPreset
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.PrivateViolet
 
@@ -164,6 +168,7 @@ fun DevToolsPanel(
     onRunSecurityAudit: () -> Unit,
     onToggleExtension: (String, Boolean) -> Unit,
     onCopyMessage: (String) -> Unit,
+    onSelectViewportPreset: (ViewportPreset) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     GlassSurface(
@@ -265,8 +270,48 @@ fun DevToolsPanel(
                 }
             }
 
-            // DevTools Tabs
+            // Responsive Viewport Emulator Strip (Auto / 375px / 768px / 1280px)
             val devStrings = LocalAppStrings.current
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Devices,
+                    contentDescription = devStrings.viewportLabel,
+                    tint = DevCyan,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = devStrings.viewportLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                ViewportPreset.entries.forEach { preset ->
+                    val selected = activeTab.viewportPreset == preset
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectViewportPreset(preset) },
+                        label = {
+                            Text(
+                                text = devStrings.labelForViewportPreset(preset),
+                                style = MonoSmallStyle.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = DevCyan.copy(alpha = 0.20f),
+                            selectedLabelColor = DevCyan
+                        ),
+                        modifier = Modifier.testTag("devtools_viewport_${preset.tagSuffix}")
+                    )
+                }
+            }
+
+            // DevTools Tabs
             ScrollableTabRow(
                 selectedTabIndex = DevToolsTab.entries.indexOf(selectedTab),
                 edgePadding = 8.dp,
@@ -444,6 +489,24 @@ private fun NetworkMonitorTab(
                     contentDescription = "نسخ جميع اتصالات الشبكة",
                     tint = if (filtered.isNotEmpty()) DevCyan else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = {
+                    val pyScript = PythonCodeGenerator.generateBatchScript(filtered)
+                    if (pyScript.isNotBlank()) {
+                        clipboard.setText(AnnotatedString(pyScript))
+                        onCopyMessage("Python (${filtered.size}) ✓")
+                    }
+                },
+                enabled = filtered.isNotEmpty(),
+                modifier = Modifier.size(40.dp).testTag("devtools_export_python_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Code,
+                    contentDescription = "تحويل الاتصالات إلى Python",
+                    tint = if (filtered.isNotEmpty()) Color(0xFFFACC15) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
                 )
             }
             IconButton(

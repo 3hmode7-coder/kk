@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.BrowserExtensionEntity
@@ -36,9 +37,12 @@ import com.example.engine.BrowserTab
 import com.example.engine.ConsoleSeverity
 import com.example.engine.ExtensionScripts
 import com.example.engine.HOME_URL
+import com.example.engine.PageCaptureHelper
 import com.example.engine.UrlUtils
+import com.example.engine.ViewportPreset
 import com.example.engine.WebViewCommand
 import com.example.viewmodel.BrowserViewModel
+import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
 
 private val ALLOWED_TELEMETRY_TYPES = setOf(
@@ -88,8 +92,20 @@ fun WebViewContainer(
     val latestSettings = remember { arrayOf(settings) }
     latestSettings[0] = settings
 
+    val coroutineScope = rememberCoroutineScope()
+
     fun isTabDesktopLive(tabId: String): Boolean =
         viewModel.tabs.value.firstOrNull { it.id == tabId }?.isDesktopMode == true
+
+    fun liveViewportPreset(tabId: String): ViewportPreset =
+        viewModel.tabs.value.firstOrNull { it.id == tabId }?.viewportPreset ?: ViewportPreset.AUTO
+
+    fun measureViewportWidthDp(webView: WebView): Int {
+        val dm = webView.resources.displayMetrics
+        val widthPx = if (webView.width > 0) webView.width else dm.widthPixels
+        val density = dm.density.takeIf { it > 0f } ?: 1f
+        return (widthPx / density).toInt().coerceAtLeast(320)
+    }
 
     fun configureWebViewSettings(webView: WebView, tab: BrowserTab, currentSettings: BrowserSettings) {
         val host = UrlUtils.extractHost(tab.url)
@@ -108,7 +124,7 @@ fun WebViewContainer(
             databaseEnabled = true
             useWideViewPort = true
             loadWithOverviewMode = true
-            layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
+            layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
             builtInZoomControls = true
             displayZoomControls = false
             setSupportZoom(true)
@@ -126,7 +142,7 @@ fun WebViewContainer(
             textZoom = tab.textZoom
             cacheMode = if (tab.isPrivate) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
         }
-        if (previousDesktopMode != null && previousDesktopMode != tab.isDesktopMode) {
+        if (previousDesktopMode == null || previousDesktopMode != tab.isDesktopMode) {
             webView.setInitialScale(0)
         }
         desktopModeByTab[tab.id] = tab.isDesktopMode
@@ -227,14 +243,24 @@ fun WebViewContainer(
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     if (!url.isNullOrBlank()) {
                         viewModel.onPageStarted(tab.id, url)
-                        if (latestSettings[0].javaScriptEnabled) {
-                            if (isTabDesktopLive(tab.id)) {
-                                view?.evaluateJavascript(
-                                    ExtensionScripts.buildDesktopViewportScript(),
+                        if (view != null && latestSettings[0].javaScriptEnabled) {
+                            val vwDp = measureViewportWidthDp(view)
+                            val vpPreset = liveViewportPreset(tab.id)
+                            when {
+                                isTabDesktopLive(tab.id) -> view.evaluateJavascript(
+                                    ExtensionScripts.buildDesktopViewportScript(vwDp),
+                                    null
+                                )
+                                vpPreset != ViewportPreset.AUTO -> view.evaluateJavascript(
+                                    ExtensionScripts.buildViewportPresetScript(vpPreset.widthPx, vwDp),
+                                    null
+                                )
+                                else -> view.evaluateJavascript(
+                                    ExtensionScripts.buildAutoFitScreenScript(vwDp),
                                     null
                                 )
                             }
-                            view?.evaluateJavascript(
+                            view.evaluateJavascript(
                                 ExtensionScripts.buildTelemetryBootstrapScript(viewModel.bridgeSessionToken),
                                 null
                             )
@@ -253,9 +279,19 @@ fun WebViewContainer(
                         certificate = view.certificate
                     )
                     if (latestSettings[0].javaScriptEnabled) {
-                        if (isTabDesktopLive(tab.id)) {
-                            view.evaluateJavascript(
-                                ExtensionScripts.buildDesktopViewportScript(),
+                        val vwDp = measureViewportWidthDp(view)
+                        val vpPreset = liveViewportPreset(tab.id)
+                        when {
+                            vpPreset != ViewportPreset.AUTO -> view.evaluateJavascript(
+                                ExtensionScripts.buildViewportPresetScript(vpPreset.widthPx, vwDp),
+                                null
+                            )
+                            isTabDesktopLive(tab.id) -> view.evaluateJavascript(
+                                ExtensionScripts.buildDesktopViewportScript(vwDp),
+                                null
+                            )
+                            else -> view.evaluateJavascript(
+                                ExtensionScripts.buildAutoFitScreenScript(vwDp),
                                 null
                             )
                         }
@@ -344,6 +380,7 @@ fun WebViewContainer(
                     if (wv != null && UrlUtils.isAllowedNavigationUrl(command.url)) {
                         val tabObj = viewModel.tabs.value.firstOrNull { it.id == command.tabId }
                         if (tabObj != null) configureWebViewSettings(wv, tabObj, latestSettings[0])
+                        wv.setInitialScale(0)
                         if (tabObj?.isDesktopMode == true) {
                             wv.loadUrl(command.url, UrlUtils.desktopModeHeaders(isDesktopMode = true))
                         } else {
@@ -559,6 +596,52 @@ fun WebViewContainer(
 
                 is WebViewCommand.SetTextZoom -> {
                     webViewsByTab[command.tabId]?.settings?.textZoom = command.textZoom
+                }
+
+                is WebViewCommand.ApplyViewportPreset -> {
+                    val wv = webViewsByTab[command.tabId]
+                    if (wv != null) {
+                        val vwDp = measureViewportWidthDp(wv)
+                        wv.setInitialScale(0)
+                        val script = if (command.widthPx <= 0 && !isTabDesktopLive(command.tabId)) {
+                            ExtensionScripts.buildAutoFitScreenScript(vwDp)
+                        } else {
+                            ExtensionScripts.buildViewportPresetScript(command.widthPx, vwDp)
+                        }
+                        wv.evaluateJavascript(script, null)
+                    }
+                }
+
+                is WebViewCommand.CaptureScreenshot -> {
+                    val wv = webViewsByTab[command.tabId]
+                    if (wv != null) {
+                        val bitmap = PageCaptureHelper.captureWebViewBitmap(wv)
+                        val title = wv.title.orEmpty().ifBlank { UrlUtils.extractHost(wv.url.orEmpty()) }
+                        if (bitmap != null) {
+                            val appContext = wv.context.applicationContext
+                            coroutineScope.launch {
+                                val saved = PageCaptureHelper.saveScreenshotBitmap(appContext, bitmap, title)
+                                saved.onSuccess { fileName ->
+                                    viewModel.emitSnackbar("PNG saved: Pictures/VulpisDev/$fileName")
+                                }.onFailure {
+                                    viewModel.emitSnackbar("Screenshot failed")
+                                }
+                            }
+                        } else {
+                            viewModel.emitSnackbar("Screenshot unavailable")
+                        }
+                    }
+                }
+
+                is WebViewCommand.SavePageAsPdf -> {
+                    val wv = webViewsByTab[command.tabId]
+                    if (wv != null) {
+                        val title = wv.title.orEmpty().ifBlank { UrlUtils.extractHost(wv.url.orEmpty()) }
+                        val started = PageCaptureHelper.printWebViewToPdf(wv.context, wv, title)
+                        if (!started) {
+                            viewModel.emitSnackbar("PDF export unavailable")
+                        }
+                    }
                 }
 
                 is WebViewCommand.DestroyTab -> {

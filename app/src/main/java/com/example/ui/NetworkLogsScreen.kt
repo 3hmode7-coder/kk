@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ExpandLess
@@ -83,8 +84,10 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.example.engine.NetworkPartitioner
 import com.example.engine.NetworkRequestLog
+import com.example.engine.PythonCodeGenerator
 import com.example.engine.SiteConnectionGroup
 import com.example.engine.UrlUtils
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DevCyan
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.GlassSurface
@@ -126,6 +129,7 @@ fun NetworkLogsScreen(
 ) {
     BackHandler(onBack = onNavigateBack)
 
+    val strings = LocalAppStrings.current
     var statusFilter by remember { mutableStateOf(StatusCategoryFilter.ALL) }
     var showDomainAnalytics by remember { mutableStateOf(false) }
     var groupBySite by remember { mutableStateOf(false) }
@@ -211,13 +215,13 @@ fun NetworkLogsScreen(
                 title = {
                     Column {
                         Text(
-                            text = "سجل اتصالات الشبكة",
+                            text = strings.networkLogsTitle,
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Room Database • ${filteredLogs.size} طلب مسجل",
+                            text = "Room DB • ${filteredLogs.size}",
                             style = MonoSmallStyle,
                             color = DevCyan
                         )
@@ -249,6 +253,22 @@ fun NetworkLogsScreen(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = "نسخ جميع سجلات الشبكة",
                             tint = if (filteredLogs.isNotEmpty()) DevCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val pyScript = PythonCodeGenerator.generateBatchScript(filteredLogs)
+                            if (pyScript.isNotBlank()) {
+                                copyAndNotify(pyScript, strings.pythonCopiedMessage)
+                            }
+                        },
+                        enabled = filteredLogs.isNotEmpty(),
+                        modifier = Modifier.testTag("network_logs_export_python_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Code,
+                            contentDescription = strings.actionCopyPython,
+                            tint = if (filteredLogs.isNotEmpty()) Color(0xFFFACC15) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     IconButton(
@@ -313,17 +333,17 @@ fun NetworkLogsScreen(
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SummaryStatTile("الإجمالي", logs.size.toString(), DevCyan, Modifier.weight(1f))
-                    SummaryStatTile("2xx ناجح", successCount.toString(), Status2xx, Modifier.weight(1f))
-                    SummaryStatTile("أخطاء", errorCount.toString(), Status5xx, Modifier.weight(1f))
-                    SummaryStatTile("محظور", blockedCount.toString(), StatusBlocked, Modifier.weight(1f))
+                    SummaryStatTile(strings.networkStatTotal, logs.size.toString(), DevCyan, Modifier.weight(1f))
+                    SummaryStatTile(strings.networkStatSuccess, successCount.toString(), Status2xx, Modifier.weight(1f))
+                    SummaryStatTile(strings.networkStatErrors, errorCount.toString(), Status5xx, Modifier.weight(1f))
+                    SummaryStatTile(strings.networkStatBlocked, blockedCount.toString(), StatusBlocked, Modifier.weight(1f))
                 }
 
                 // Room SQLite Search Box
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text("ابحث في Room بالرابط أو النطاق أو رمز الحالة…", style = MaterialTheme.typography.bodySmall) },
+                    placeholder = { Text(strings.networkLogsSearchHint, style = MaterialTheme.typography.bodySmall) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
@@ -361,7 +381,7 @@ fun NetworkLogsScreen(
                         },
                         label = {
                             Text(
-                                text = if (groupBySite) "تقسيم حسب الموقع (${siteGroups.size})" else "تقسيم حسب الموقع",
+                                text = if (groupBySite) "${strings.networkGroupBySite} (${siteGroups.size})" else strings.networkGroupBySite,
                                 style = MaterialTheme.typography.labelMedium
                             )
                         },
@@ -724,19 +744,11 @@ private fun EmptyNetworkLogsState(
                     modifier = Modifier.size(32.dp)
                 )
             }
+            val emptyStrings = LocalAppStrings.current
             Text(
-                text = if (hasSearchFilter) "لا توجد طلبات مطابقة للتصفية" else "قاعدة بيانات الشبكة فارغة حالياً",
+                text = if (hasSearchFilter) emptyStrings.networkEmptyFilteredTitle else emptyStrings.networkEmptyTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = if (hasSearchFilter) {
-                    "جرّب تغيير عبارة البحث أو اختيار فئة حالة HTTP أخرى."
-                } else {
-                    "تصفح أي موقع ويب أو اضغط الزر أدناه لالتقاط اتصال HTTP مباشر عبر OkHttp وحفظه في Room."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (!hasSearchFilter) {
                 Button(
@@ -746,7 +758,7 @@ private fun EmptyNetworkLogsState(
                 ) {
                     Icon(Icons.Default.NetworkPing, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("التقاط فحص HTTP مباشر", style = MaterialTheme.typography.labelLarge)
+                    Text(emptyStrings.networkCaptureLiveBtn, style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

@@ -173,11 +173,101 @@ object ExtensionScripts {
      * Injected into every loaded page to instrument fetch(), XMLHttpRequest, Performance timings,
      * Storage snapshots, and DOM inspection. Protected by a per-session random bridgeToken nonce.
      */
-    fun buildDesktopViewportScript(): String = """
+    /**
+     * Ensures every opened website fits cleanly to the device screen width:
+     * - Adds a responsive device-width viewport with viewport-fit=cover if missing.
+     * - Fits legacy fixed-width pages (e.g. width=980 or overflowing scrollWidth) to the exact screen width.
+     * - Applies non-destructive overflow-x: clip so pages never clip or jitter horizontally.
+     */
+    fun buildAutoFitScreenScript(viewportWidthDp: Int = 0): String {
+        val safeVw = viewportWidthDp.coerceIn(0, 2560)
+        return """
+            (function() {
+              try {
+                if (window.__vulpisDesktopViewportObs) {
+                  try { window.__vulpisDesktopViewportObs.disconnect(); } catch (e) {}
+                  window.__vulpisDesktopViewportObs = null;
+                }
+                var head = document.head || document.getElementsByTagName('head')[0] || document.documentElement;
+                if (!head) return;
+
+                var screenW = ($safeVw > 0) ? $safeVw : Math.min(window.screen.width || 390, window.innerWidth || 390);
+                if (!screenW || screenW < 240) screenW = 390;
+
+                var metas = document.querySelectorAll('meta[name="viewport"], meta[name="Viewport"], meta[name="VIEWPORT"]');
+                if (metas.length === 0) {
+                  var meta = document.createElement('meta');
+                  meta.setAttribute('name', 'viewport');
+                  meta.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover');
+                  head.appendChild(meta);
+                } else {
+                  for (var i = 0; i < metas.length; i++) {
+                    var content = (metas[i].getAttribute('content') || '').trim();
+                    var widthMatch = content.match(/width\s*=\s*(\d+)/i);
+                    if (widthMatch) {
+                      var declaredW = parseInt(widthMatch[1], 10);
+                      if (declaredW > screenW + 20) {
+                        var fitScale = Math.max(0.25, Math.min(1.0, screenW / declaredW)).toFixed(3);
+                        content = 'width=' + declaredW + ', initial-scale=' + fitScale + ', minimum-scale=' + fitScale + ', maximum-scale=5.0, user-scalable=yes, viewport-fit=cover';
+                      }
+                    } else if (content.indexOf('viewport-fit') === -1) {
+                      content = content ? (content + ', viewport-fit=cover') : 'width=device-width, initial-scale=1.0, viewport-fit=cover';
+                    }
+                    if (metas[i].getAttribute('content') !== content) {
+                      metas[i].setAttribute('content', content);
+                    }
+                  }
+                }
+
+                if (!document.getElementById('__vulpis_autofit_style')) {
+                  var st = document.createElement('style');
+                  st.id = '__vulpis_autofit_style';
+                  st.textContent =
+                    'html, body { max-width: 100% !important; overflow-x: clip !important; } ' +
+                    'img, video, iframe, canvas { max-width: 100%; }';
+                  head.appendChild(st);
+                }
+
+                document.documentElement.style.minWidth = '';
+
+                function adjustIfStillOverflowing() {
+                  try {
+                    var docEl = document.documentElement;
+                    if (!docEl) return;
+                    var scrollW = Math.max(docEl.scrollWidth || 0, document.body ? (document.body.scrollWidth || 0) : 0);
+                    if (scrollW > screenW + 24) {
+                      var scale = Math.max(0.25, Math.min(1.0, screenW / scrollW)).toFixed(3);
+                      var target = 'width=' + scrollW + ', initial-scale=' + scale + ', minimum-scale=' + scale + ', maximum-scale=5.0, user-scalable=yes, viewport-fit=cover';
+                      var curMetas = document.querySelectorAll('meta[name="viewport"], meta[name="Viewport"], meta[name="VIEWPORT"]');
+                      for (var j = 0; j < curMetas.length; j++) {
+                        curMetas[j].setAttribute('content', target);
+                      }
+                    }
+                    window.dispatchEvent(new Event('resize'));
+                  } catch (e) {}
+                }
+
+                if (document.readyState === 'complete' || document.readyState === 'interactive') {
+                  adjustIfStillOverflowing();
+                } else {
+                  document.addEventListener('DOMContentLoaded', adjustIfStillOverflowing, { once: true });
+                }
+              } catch (e) {}
+            })();
+        """.trimIndent()
+    }
+
+    fun buildDesktopViewportScript(screenWidthDp: Int = 0): String {
+        val safeScreenW = screenWidthDp.coerceIn(0, 2560)
+        return """
         (function() {
           try {
+            var oldAutoFit = document.getElementById('__vulpis_autofit_style');
+            if (oldAutoFit) oldAutoFit.remove();
             var DESKTOP_WIDTH = 1280;
-            var TARGET_CONTENT = 'width=' + DESKTOP_WIDTH + ', user-scalable=yes';
+            var screenW = ($safeScreenW > 0) ? $safeScreenW : (window.screen && window.screen.width ? window.screen.width : 390);
+            var fitScale = Math.max(0.20, Math.min(1.0, screenW / DESKTOP_WIDTH)).toFixed(3);
+            var TARGET_CONTENT = 'width=' + DESKTOP_WIDTH + ', initial-scale=' + fitScale + ', minimum-scale=' + fitScale + ', maximum-scale=5.0, user-scalable=yes, viewport-fit=cover';
             function applyDesktopViewport() {
               var head = document.head || document.getElementsByTagName('head')[0] || document.documentElement;
               if (!head) return;
@@ -226,6 +316,54 @@ object ExtensionScripts {
           } catch (e) {}
         })();
     """.trimIndent()
+    }
+
+    /**
+     * Emulates a specific CSS viewport width (e.g. 375px Mobile, 768px Tablet, 1280px Desktop)
+     * scaled to fit the current screen width, or restores natural responsive device-width
+     * when widthPx <= 0, firing a resize event so responsive media queries update immediately.
+     */
+    fun buildViewportPresetScript(widthPx: Int, screenWidthDp: Int = 0): String {
+        val safeWidth = widthPx.coerceIn(0, 2560)
+        val safeScreenW = screenWidthDp.coerceIn(0, 2560)
+        return """
+            (function() {
+              try {
+                if (window.__vulpisDesktopViewportObs && $safeWidth !== 1280) {
+                  try { window.__vulpisDesktopViewportObs.disconnect(); } catch (e) {}
+                  window.__vulpisDesktopViewportObs = null;
+                }
+                if ($safeWidth > 0) {
+                  var oldFit = document.getElementById('__vulpis_autofit_style');
+                  if (oldFit) oldFit.remove();
+                }
+                var head = document.head || document.getElementsByTagName('head')[0] || document.documentElement;
+                if (!head) return;
+                var screenW = ($safeScreenW > 0) ? $safeScreenW : (window.screen && window.screen.width ? window.screen.width : 390);
+                var target = ($safeWidth > 0)
+                  ? ('width=$safeWidth, initial-scale=' + Math.max(0.20, Math.min(1.0, screenW / $safeWidth)).toFixed(3) + ', minimum-scale=' + Math.max(0.20, Math.min(1.0, screenW / $safeWidth)).toFixed(3) + ', maximum-scale=5.0, user-scalable=yes, viewport-fit=cover')
+                  : 'width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover';
+                var metas = document.querySelectorAll('meta[name="viewport"], meta[name="Viewport"], meta[name="VIEWPORT"]');
+                if (metas.length === 0) {
+                  var meta = document.createElement('meta');
+                  meta.setAttribute('name', 'viewport');
+                  meta.setAttribute('content', target);
+                  head.appendChild(meta);
+                } else {
+                  for (var i = 0; i < metas.length; i++) {
+                    metas[i].setAttribute('content', target);
+                  }
+                }
+                if ($safeWidth > 0) {
+                  document.documentElement.style.minWidth = '${safeWidth}px';
+                } else {
+                  document.documentElement.style.minWidth = '';
+                }
+                window.dispatchEvent(new Event('resize'));
+              } catch (e) {}
+            })();
+        """.trimIndent()
+    }
 
     fun buildTelemetryBootstrapScript(bridgeToken: String): String {
         val safeToken = bridgeToken.replace("'", "")

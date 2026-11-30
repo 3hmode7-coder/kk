@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +66,7 @@ import com.example.data.BookmarkEntity
 import com.example.data.BrowserSettings
 import com.example.data.HistoryEntity
 import com.example.engine.BrowserTab
+import com.example.engine.SearchEngine
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppThemeMode
 import com.example.ui.i18n.LocalAppStrings
@@ -91,6 +93,7 @@ fun TabsSwitcherSheet(
     onDeleteSession: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -111,14 +114,14 @@ fun TabsSwitcherSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "التبويبات المفتوحة (${tabs.size})",
+                    text = "${strings.tabsTitle} (${tabs.size})",
                     style = MaterialTheme.typography.titleLarge
                 )
                 TextButton(
                     onClick = onSaveSession,
                     modifier = Modifier.testTag("tabs_save_session_btn")
                 ) {
-                    Text("حفظ الجلسة", color = DevCyan)
+                    Text(strings.actionSaveSession, color = DevCyan)
                 }
             }
 
@@ -133,7 +136,7 @@ fun TabsSwitcherSheet(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("تبويب جديد")
+                    Text(strings.actionNewTab)
                 }
                 OutlinedButton(
                     onClick = { onNewTab(true) },
@@ -142,7 +145,7 @@ fun TabsSwitcherSheet(
                 ) {
                     Icon(Icons.Default.VisibilityOff, contentDescription = null, tint = PrivateViolet, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("تبويب خاص", color = PrivateViolet)
+                    Text(strings.actionNewPrivateTab, color = PrivateViolet)
                 }
             }
 
@@ -202,7 +205,7 @@ fun TabsSwitcherSheet(
                     item {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                         Text(
-                            text = "الجلسات المحفوظة (${savedSessions.size})",
+                            text = "${strings.savedSessionsTitle} (${savedSessions.size})",
                             style = MaterialTheme.typography.titleSmall,
                             color = PrivateViolet
                         )
@@ -227,19 +230,19 @@ fun TabsSwitcherSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${session.tabCount} تبويب محفوظ",
+                                        text = "${session.tabCount} ${strings.savedTabsSuffix}",
                                         style = MonoSmallStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 TextButton(onClick = { onRestoreSession(session) }) {
-                                    Text("استعادة", color = Status2xx)
+                                    Text(strings.actionRestoreSession, color = Status2xx)
                                 }
                                 IconButton(
                                     onClick = { onDeleteSession(session.id) },
                                     modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.Default.Delete, contentDescription = "حذف الجلسة", tint = Status5xx, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Delete, contentDescription = strings.actionClose, tint = Status5xx, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -261,6 +264,7 @@ fun LibrarySheet(
     onClearHistory: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedSection by remember { mutableIntStateOf(0) }
 
@@ -280,10 +284,10 @@ fun LibrarySheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("المكتبة — المفضلة والسجل", style = MaterialTheme.typography.titleLarge)
+                Text(strings.bookmarksTitle, style = MaterialTheme.typography.titleLarge)
                 if (selectedSection == 1 && history.isNotEmpty()) {
                     TextButton(onClick = onClearHistory) {
-                        Text("مسح السجل", color = Status5xx)
+                        Text(strings.clearHistoryLabel, color = Status5xx)
                     }
                 }
             }
@@ -292,13 +296,13 @@ fun LibrarySheet(
                 Tab(
                     selected = selectedSection == 0,
                     onClick = { selectedSection = 0 },
-                    text = { Text("المفضلة (${bookmarks.size})") },
+                    text = { Text("${strings.bookmarksTabLabel} (${bookmarks.size})") },
                     icon = { Icon(Icons.Default.Bookmark, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 )
                 Tab(
                     selected = selectedSection == 1,
                     onClick = { selectedSection = 1 },
-                    text = { Text("السجل (${history.size})") },
+                    text = { Text("${strings.historyTabLabel} (${history.size})") },
                     icon = { Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 )
             }
@@ -312,7 +316,7 @@ fun LibrarySheet(
                     if (bookmarks.isEmpty()) {
                         item {
                             Text(
-                                text = "لا توجد مواقع محفوظة في المفضلة بعد.",
+                                text = strings.emptyBookmarksMessage,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp)
@@ -332,7 +336,7 @@ fun LibrarySheet(
                     if (history.isEmpty()) {
                         item {
                             Text(
-                                text = "سجل التصفح فارغ حالياً.",
+                                text = strings.emptyHistoryMessage,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp)
@@ -388,6 +392,7 @@ fun SettingsSheet(
     onDarkThemeChange: (Boolean) -> Unit,
     onThemeModeChange: (String) -> Unit,
     onLanguageChange: (String) -> Unit,
+    onSearchEngineChange: (String) -> Unit = {},
     onDesktopDefaultChange: (Boolean) -> Unit,
     onAutoRecordNetworkChange: (Boolean) -> Unit,
     onJsEnabledChange: (Boolean) -> Unit,
@@ -400,6 +405,7 @@ fun SettingsSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val currentThemeMode = AppThemeMode.fromCode(settings.themeMode)
     val currentLanguage = AppLanguage.fromCode(settings.languageCode)
+    val currentSearchEngine = SearchEngine.fromCode(settings.searchEngine)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -497,6 +503,46 @@ fun SettingsSheet(
                             selectedLabelColor = MaterialTheme.colorScheme.primary
                         ),
                         modifier = Modifier.testTag("settings_lang_${lang.code}")
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+            // Default Search Engine Picker (Google, DuckDuckGo, Bing, Brave)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = strings.searchEngineSectionTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SearchEngine.entries.forEach { engine ->
+                    val selected = currentSearchEngine == engine
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSearchEngineChange(engine.code) },
+                        label = { Text(engine.displayName, style = MaterialTheme.typography.labelLarge) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
+                            selectedLabelColor = MaterialTheme.colorScheme.secondary
+                        ),
+                        modifier = Modifier.testTag("settings_search_${engine.code.lowercase()}")
                     )
                 }
             }

@@ -47,9 +47,14 @@ import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FindInPage
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -127,6 +132,11 @@ fun FloatingToolsOverlay(
     onToggleTheme: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
+    onScanQr: () -> Unit = {},
+    onCaptureScreenshot: () -> Unit = {},
+    onSavePdf: () -> Unit = {},
+    isAddressBarVisible: Boolean = true,
+    onToggleAddressBar: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -196,7 +206,12 @@ fun FloatingToolsOverlay(
                 onToggleDesktop = { onToggleDesktop(); onDismiss() },
                 onToggleTheme = onToggleTheme,
                 onOpenLibrary = { onOpenLibrary(); onDismiss() },
-                onOpenSettings = { onOpenSettings(); onDismiss() }
+                onOpenSettings = { onOpenSettings(); onDismiss() },
+                onScanQr = { onScanQr(); onDismiss() },
+                onCaptureScreenshot = { onCaptureScreenshot(); onDismiss() },
+                onSavePdf = { onSavePdf(); onDismiss() },
+                isAddressBarVisible = isAddressBarVisible,
+                onToggleAddressBar = { onToggleAddressBar(); onDismiss() }
             )
         }
 
@@ -367,7 +382,12 @@ private fun FloatingToolsMenuCard(
     onToggleDesktop: () -> Unit,
     onToggleTheme: () -> Unit,
     onOpenLibrary: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onScanQr: () -> Unit,
+    onCaptureScreenshot: () -> Unit,
+    onSavePdf: () -> Unit,
+    isAddressBarVisible: Boolean,
+    onToggleAddressBar: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -609,6 +629,31 @@ private fun FloatingToolsMenuCard(
                     modifier = Modifier.weight(1f)
                 )
                 FloatingActionTile(
+                    icon = Icons.Default.QrCodeScanner,
+                    label = strings.actionScanQr,
+                    accentColor = Status2xx,
+                    onClick = onScanQr,
+                    testTag = "sidebar_qr_scan_btn",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!activeTab.isHome) {
+                    FloatingActionTile(
+                        icon = if (isAddressBarVisible) Icons.Default.Fullscreen else Icons.Default.FullscreenExit,
+                        label = if (isAddressBarVisible) strings.actionFullScreen else strings.actionShowAddressBar,
+                        accentColor = DevCyan,
+                        active = !isAddressBarVisible,
+                        onClick = onToggleAddressBar,
+                        testTag = "sidebar_toggle_address_bar_btn",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                FloatingActionTile(
                     icon = Icons.Default.Settings,
                     label = strings.settingsTitle,
                     accentColor = MaterialTheme.colorScheme.onSurface,
@@ -653,6 +698,29 @@ private fun FloatingToolsMenuCard(
                     )
                 }
 
+                // Page Export Tools: Screenshot PNG & Save as PDF
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FloatingActionTile(
+                        icon = Icons.Default.Screenshot,
+                        label = strings.actionScreenshot,
+                        accentColor = DevCyan,
+                        onClick = onCaptureScreenshot,
+                        testTag = "sidebar_screenshot_btn",
+                        modifier = Modifier.weight(1f)
+                    )
+                    FloatingActionTile(
+                        icon = Icons.Default.PictureAsPdf,
+                        label = strings.actionSavePdf,
+                        accentColor = EmberOrange,
+                        onClick = onSavePdf,
+                        testTag = "sidebar_save_pdf_btn",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
                 // Compact Text Zoom control bar
                 Row(
                     modifier = Modifier
@@ -676,7 +744,7 @@ private fun FloatingToolsMenuCard(
                         )
                     }
                     Text(
-                        text = "حجم النص: ${activeTab.textZoom}%",
+                        text = "${strings.textZoomLabel}: ${activeTab.textZoom}%",
                         style = MonoSmallStyle.copy(fontWeight = FontWeight.Bold),
                         color = DevCyan
                     )

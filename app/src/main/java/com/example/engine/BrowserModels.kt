@@ -63,6 +63,13 @@ enum class SourceKind(val label: String) {
     JSON("JSON")
 }
 
+enum class ViewportPreset(val tagSuffix: String, val shortLabel: String, val widthPx: Int) {
+    AUTO("auto", "Auto", 0),
+    MOBILE("mobile", "375px", 375),
+    TABLET("tablet", "768px", 768),
+    DESKTOP("desktop", "1280px", 1280)
+}
+
 data class FindInPageState(
     val isOpen: Boolean = false,
     val query: String = "",
@@ -107,7 +114,8 @@ data class BrowserTab(
     val tlsIssuedTo: String = "",
     val tlsIssuedBy: String = "",
     val tlsValidUntil: String = "",
-    val blockedCount: Int = 0
+    val blockedCount: Int = 0,
+    val viewportPreset: ViewportPreset = ViewportPreset.AUTO
 ) {
     val isHome: Boolean get() = url == HOME_URL
 }
@@ -260,6 +268,9 @@ sealed interface WebViewCommand {
     data class FindNext(val tabId: String, val forward: Boolean) : WebViewCommand
     data class ClearFind(val tabId: String) : WebViewCommand
     data class SetTextZoom(val tabId: String, val textZoom: Int) : WebViewCommand
+    data class ApplyViewportPreset(val tabId: String, val widthPx: Int) : WebViewCommand
+    data class CaptureScreenshot(val tabId: String) : WebViewCommand
+    data class SavePageAsPdf(val tabId: String) : WebViewCommand
     data class DestroyTab(val tabId: String) : WebViewCommand
     data object ClearAllWebData : WebViewCommand
 }

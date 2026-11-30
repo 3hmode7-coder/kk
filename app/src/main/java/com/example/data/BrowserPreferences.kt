@@ -14,6 +14,7 @@ data class BrowserSettings(
     val isDarkTheme: Boolean = true,
     val themeMode: String = "DARK",
     val languageCode: String = "ar",
+    val searchEngine: String = "DUCKDUCKGO",
     val defaultDesktopMode: Boolean = false,
     val autoRecordNetwork: Boolean = true,
     val javaScriptEnabled: Boolean = true,
@@ -26,6 +27,7 @@ class BrowserPreferences(private val context: Context) {
         val DARK_THEME = booleanPreferencesKey("dark_theme")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val LANGUAGE_CODE = stringPreferencesKey("language_code")
+        val SEARCH_ENGINE = stringPreferencesKey("search_engine")
         val DESKTOP_MODE = booleanPreferencesKey("default_desktop_mode")
         val AUTO_RECORD_NETWORK = booleanPreferencesKey("auto_record_network")
         val JS_ENABLED = booleanPreferencesKey("js_enabled")
@@ -40,6 +42,7 @@ class BrowserPreferences(private val context: Context) {
             isDarkTheme = resolvedThemeMode != "LIGHT",
             themeMode = resolvedThemeMode,
             languageCode = prefs[Keys.LANGUAGE_CODE] ?: "ar",
+            searchEngine = prefs[Keys.SEARCH_ENGINE] ?: "DUCKDUCKGO",
             defaultDesktopMode = prefs[Keys.DESKTOP_MODE] ?: false,
             autoRecordNetwork = prefs[Keys.AUTO_RECORD_NETWORK] ?: true,
             javaScriptEnabled = prefs[Keys.JS_ENABLED] ?: true,
@@ -72,6 +75,12 @@ class BrowserPreferences(private val context: Context) {
     suspend fun setLanguageCode(code: String) {
         context.vulpisDataStore.edit {
             it[Keys.LANGUAGE_CODE] = code.lowercase()
+        }
+    }
+
+    suspend fun setSearchEngine(engineCode: String) {
+        context.vulpisDataStore.edit {
+            it[Keys.SEARCH_ENGINE] = engineCode.uppercase()
         }
     }
 

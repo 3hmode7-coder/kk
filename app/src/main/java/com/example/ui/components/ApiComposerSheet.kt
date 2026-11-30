@@ -64,7 +64,9 @@ import androidx.compose.ui.unit.dp
 import com.example.engine.ApiAuthType
 import com.example.engine.ApiComposerDraft
 import com.example.engine.NetworkProbeResult
+import com.example.engine.PythonCodeGenerator
 import com.example.engine.UrlUtils
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DevCyan
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.GlassSurface
@@ -91,6 +93,7 @@ fun ApiComposerSheet(
     onCopyMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -112,12 +115,12 @@ fun ApiComposerSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "مستكشف ومختبر API (API Explorer)",
+                text = strings.apiExplorerTitle,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "يدعم GET/POST/PUT/PATCH/DELETE، المعاملات، الترويسات، JSON، ومصادقة Bearer/API Key المشفّرة عبر Android Keystore.",
+                text = strings.apiExplorerSubtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -197,7 +200,7 @@ fun ApiComposerSheet(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(Icons.Default.Key, contentDescription = null, tint = PrivateViolet, modifier = Modifier.size(17.dp))
-                            Text("المصادقة (Auth)", style = MaterialTheme.typography.titleSmall)
+                            Text(strings.apiAuthSectionTitle, style = MaterialTheme.typography.titleSmall)
                         }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -211,7 +214,7 @@ fun ApiComposerSheet(
                             ) {
                                 Icon(Icons.Default.Lock, contentDescription = null, tint = Status2xx, modifier = Modifier.size(11.dp))
                                 Text(
-                                    text = if (isHardwareKeystoreReady) "Keystore AES-GCM" else "تشفير محلي",
+                                    text = if (isHardwareKeystoreReady) "Keystore AES-GCM" else "Local AES",
                                     style = MonoSmallStyle,
                                     color = Status2xx
                                 )
@@ -227,7 +230,7 @@ fun ApiComposerSheet(
                             FilterChip(
                                 selected = draft.authType == type,
                                 onClick = { onDraftChange { it.copy(authType = type) } },
-                                label = { Text(type.labelAr, style = MaterialTheme.typography.labelMedium) },
+                                label = { Text(strings.labelForApiAuth(type), style = MaterialTheme.typography.labelMedium) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = PrivateViolet.copy(alpha = 0.24f),
                                     selectedLabelColor = DevCyan
@@ -299,10 +302,10 @@ fun ApiComposerSheet(
                             ) {
                                 Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("حفظ مشفّر", style = MaterialTheme.typography.labelMedium)
+                                Text(strings.apiSaveEncryptedLabel, style = MaterialTheme.typography.labelMedium)
                             }
                             TextButton(onClick = onClearAuthKeystore) {
-                                Text("مسح المفاتيح", color = Status5xx, style = MaterialTheme.typography.labelMedium)
+                                Text(strings.apiClearKeysLabel, color = Status5xx, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -340,31 +343,59 @@ fun ApiComposerSheet(
                 }
             }
 
-            // Send Request Button
-            Button(
-                onClick = onSendRequest,
-                enabled = !isExecuting && draft.url.isNotBlank(),
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = DevCyan,
-                    contentColor = Color(0xFF070A12)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("api_composer_send_btn")
+            // Send Request + Copy as Python Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (isExecuting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = Color(0xFF070A12)
-                    )
-                } else {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                Button(
+                    onClick = onSendRequest,
+                    enabled = !isExecuting && draft.url.isNotBlank(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = DevCyan,
+                        contentColor = Color(0xFF070A12)
+                    ),
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(48.dp)
+                        .testTag("api_composer_send_btn")
+                ) {
+                    if (isExecuting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = Color(0xFF070A12)
+                        )
+                    } else {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("${strings.apiSendNowLabel} (${draft.method})", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("إرسال الطلب الآن (${draft.method})", style = MaterialTheme.typography.labelLarge)
+
+                OutlinedButton(
+                    onClick = {
+                        val pyCode = PythonCodeGenerator.generateFromApiDraft(draft)
+                        clipboard.setText(AnnotatedString(pyCode))
+                        onCopyMessage(strings.pythonCopiedMessage)
+                    },
+                    enabled = draft.url.isNotBlank(),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("api_composer_copy_python_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = null,
+                        tint = Color(0xFFFACC15),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(strings.actionCopyPython, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
             }
 
             // Live Response Preview Card
@@ -470,7 +501,7 @@ fun ApiComposerSheet(
                         if (result.responseHeaders.isNotEmpty()) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                             Text(
-                                text = "ترويسات الاستجابة (${result.responseHeaders.size})",
+                                text = "${strings.apiResponseHeadersLabel} (${result.responseHeaders.size})",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = EmberOrange
                             )
@@ -492,7 +523,7 @@ fun ApiComposerSheet(
                         if (formattedBody.isNotBlank()) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                             Text(
-                                text = "محتوى الاستجابة (Pretty JSON / Text)",
+                                text = "${strings.apiResponseBodyLabel} (JSON / Text)",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = DevCyan
                             )

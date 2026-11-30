@@ -33,12 +33,14 @@ import com.example.engine.NetworkRequestLog
 import com.example.engine.NetworkTrafficInterceptor
 import com.example.engine.PerformanceSnapshot
 import com.example.engine.ResourceTimingItem
+import com.example.engine.SearchEngine
 import com.example.engine.SecurityAuditSnapshot
 import com.example.engine.SecurityHeaderCheck
 import com.example.engine.SessionStats
 import com.example.engine.SourceBundleSnapshot
 import com.example.engine.StorageSnapshot
 import com.example.engine.UrlUtils
+import com.example.engine.ViewportPreset
 import com.example.engine.WebViewCommand
 import com.example.security.SecureCredentialStore
 import com.example.security.StoredApiAuth
@@ -279,7 +281,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun navigateActiveTab(rawInput: String) {
-        val safeUrl = UrlUtils.normalizeInputToSafeUrl(rawInput)
+        val engine = SearchEngine.fromCode(settings.value.searchEngine)
+        val safeUrl = UrlUtils.normalizeInputToSafeUrl(rawInput, engine)
         val tab = activeTab()
         _activeOverlay.value = ActiveOverlay.NONE
         interceptedMixedByTab.remove(tab.id)
@@ -499,6 +502,34 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         updateTab(tab.id) { it.copy(textZoom = nextZoom) }
         _webCommands.tryEmit(WebViewCommand.SetTextZoom(tab.id, nextZoom))
         emitSnackbar("حجم خط الصفحة: $nextZoom%")
+    }
+
+    fun applyViewportPreset(preset: ViewportPreset) {
+        val tab = activeTab()
+        updateTab(tab.id) { it.copy(viewportPreset = preset) }
+        if (!tab.isHome) {
+            _webCommands.tryEmit(WebViewCommand.ApplyViewportPreset(tab.id, preset.widthPx))
+        }
+        val label = if (preset == ViewportPreset.AUTO) "Auto" else preset.shortLabel
+        emitSnackbar("Viewport: $label")
+    }
+
+    fun captureActivePageScreenshot() {
+        val tab = activeTab()
+        if (tab.isHome) {
+            emitSnackbar("افتح صفحة ويب أولاً لالتقاط لقطة شاشة")
+            return
+        }
+        _webCommands.tryEmit(WebViewCommand.CaptureScreenshot(tab.id))
+    }
+
+    fun saveActivePageAsPdf() {
+        val tab = activeTab()
+        if (tab.isHome) {
+            emitSnackbar("افتح صفحة ويب أولاً لحفظها كملف PDF")
+            return
+        }
+        _webCommands.tryEmit(WebViewCommand.SavePageAsPdf(tab.id))
     }
 
     fun openFindInPage() {
@@ -1593,6 +1624,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setDarkTheme(enabled: Boolean) = viewModelScope.launch { repository.setDarkTheme(enabled) }
     fun setThemeMode(mode: String) = viewModelScope.launch { repository.setThemeMode(mode) }
     fun setLanguageCode(code: String) = viewModelScope.launch { repository.setLanguageCode(code) }
+    fun setSearchEngine(engineCode: String) = viewModelScope.launch {
+        repository.setSearchEngine(engineCode)
+        val engine = SearchEngine.fromCode(engineCode)
+        emitSnackbar("Search: ${engine.displayName}")
+    }
     fun setDefaultDesktopMode(enabled: Boolean) {
         viewModelScope.launch { repository.setDefaultDesktopMode(enabled) }
         val tab = activeTab()

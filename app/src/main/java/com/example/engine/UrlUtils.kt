@@ -8,7 +8,38 @@ import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.example.data.BookmarkEntity
+import com.example.data.HistoryEntity
 import java.util.TimeZone
+
+enum class SearchEngine(
+    val code: String,
+    val displayName: String,
+    val searchUrlPrefix: String
+) {
+    GOOGLE("GOOGLE", "Google", "https://www.google.com/search?q="),
+    DUCKDUCKGO("DUCKDUCKGO", "DuckDuckGo", "https://duckduckgo.com/?q="),
+    BING("BING", "Bing", "https://www.bing.com/search?q="),
+    BRAVE("BRAVE", "Brave", "https://search.brave.com/search?q=");
+
+    companion object {
+        fun fromCode(code: String?): SearchEngine =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: DUCKDUCKGO
+    }
+}
+
+enum class OmniboxSuggestionType {
+    BOOKMARK,
+    HISTORY,
+    SEARCH
+}
+
+data class OmniboxSuggestion(
+    val title: String,
+    val subtitle: String,
+    val targetInput: String,
+    val type: OmniboxSuggestionType
+)
 
 object UrlUtils {
     private val ALLOWED_SCHEMES = setOf("http", "https")
@@ -92,10 +123,13 @@ object UrlUtils {
     }
 
     /**
-     * Converts raw omnibox input into a safe navigable http/https URL or DuckDuckGo search URL.
+     * Converts raw omnibox input into a safe navigable http/https URL or search URL using the selected engine.
      * Blocks dangerous schemes such as file://, content://, intent://, and javascript:.
      */
-    fun normalizeInputToSafeUrl(rawInput: String): String {
+    fun normalizeInputToSafeUrl(
+        rawInput: String,
+        searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO
+    ): String {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty() || trimmed.equals(HOME_URL, ignoreCase = true)) {
             return HOME_URL
@@ -109,7 +143,7 @@ object UrlUtils {
             lower.startsWith("data:")
         ) {
             val encoded = URLEncoder.encode(trimmed, StandardCharsets.UTF_8.name())
-            return "https://duckduckgo.com/?q=$encoded"
+            return "${searchEngine.searchUrlPrefix}$encoded"
         }
 
         if (lower.startsWith("http://") || lower.startsWith("https://")) {
@@ -127,7 +161,85 @@ object UrlUtils {
         }
 
         val encoded = URLEncoder.encode(trimmed, StandardCharsets.UTF_8.name())
-        return "https://duckduckgo.com/?q=$encoded"
+        return "${searchEngine.searchUrlPrefix}$encoded"
+    }
+
+    /**
+     * Produces ranked autocomplete suggestions from Bookmarks, History, and direct Search query.
+     */
+    fun suggestOmniboxEntries(
+        query: String,
+        bookmarks: List<BookmarkEntity>,
+        history: List<HistoryEntity>,
+        searchEngine: SearchEngine,
+        limit: Int = 5
+    ): List<OmniboxSuggestion> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() || trimmed.equals(HOME_URL, ignoreCase = true)) return emptyList()
+        val q = trimmed.lowercase(Locale.ROOT)
+        val seenUrls = HashSet<String>()
+        val results = ArrayList<OmniboxSuggestion>(limit + 1)
+
+        val bookmarkMatches = bookmarks
+            .filter {
+                it.title.lowercase(Locale.ROOT).contains(q) ||
+                    it.url.lowercase(Locale.ROOT).contains(q)
+            }
+            .sortedByDescending {
+                val lowerUrl = it.url.lowercase(Locale.ROOT)
+                val lowerTitle = it.title.lowercase(Locale.ROOT)
+                when {
+                    lowerTitle.startsWith(q) -> 3
+                    extractHost(lowerUrl).startsWith(q) -> 2
+                    else -> 1
+                }
+            }
+        for (bm in bookmarkMatches) {
+            if (results.size >= limit) break
+            val key = bm.url.lowercase(Locale.US)
+            if (seenUrls.add(key)) {
+                results.add(
+                    OmniboxSuggestion(
+                        title = bm.title.ifBlank { extractHost(bm.url) },
+                        subtitle = bm.url,
+                        targetInput = bm.url,
+                        type = OmniboxSuggestionType.BOOKMARK
+                    )
+                )
+            }
+        }
+
+        val historyMatches = history
+            .filter {
+                it.title.lowercase(Locale.ROOT).contains(q) ||
+                    it.url.lowercase(Locale.ROOT).contains(q)
+            }
+            .sortedByDescending { it.visitedAt }
+        for (item in historyMatches) {
+            if (results.size >= limit) break
+            val key = item.url.lowercase(Locale.US)
+            if (seenUrls.add(key)) {
+                results.add(
+                    OmniboxSuggestion(
+                        title = item.title.ifBlank { extractHost(item.url) },
+                        subtitle = item.url,
+                        targetInput = item.url,
+                        type = OmniboxSuggestionType.HISTORY
+                    )
+                )
+            }
+        }
+
+        // Always append a direct search suggestion so the user can search with 1 tap
+        results.add(
+            OmniboxSuggestion(
+                title = trimmed,
+                subtitle = searchEngine.displayName,
+                targetInput = trimmed,
+                type = OmniboxSuggestionType.SEARCH
+            )
+        )
+        return results
     }
 
     fun isAllowedNavigationUrl(url: String?): Boolean {

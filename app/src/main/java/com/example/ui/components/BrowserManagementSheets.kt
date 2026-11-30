@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.DownloadEntity
 import com.example.data.SitePermissionEntity
 import com.example.engine.UrlUtils
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DevCyan
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.GlassSurface
@@ -77,6 +78,7 @@ fun BrowserManagerSheet(
     onCopyMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedSection by remember { mutableIntStateOf(0) }
     val clipboard = LocalClipboardManager.current
@@ -100,10 +102,10 @@ fun BrowserManagerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("مدير التنزيلات وأذونات المواقع", style = MaterialTheme.typography.titleLarge)
+                Text(strings.browserManagerTitle, style = MaterialTheme.typography.titleLarge)
                 if (selectedSection == 0 && downloads.isNotEmpty()) {
                     TextButton(onClick = onClearDownloads) {
-                        Text("مسح الكل", color = Status5xx)
+                        Text(strings.clearAllLabel, color = Status5xx)
                     }
                 }
             }
@@ -112,14 +114,14 @@ fun BrowserManagerSheet(
                 Tab(
                     selected = selectedSection == 0,
                     onClick = { selectedSection = 0 },
-                    text = { Text("التنزيلات (${downloads.size})") },
+                    text = { Text("${strings.downloadsTabLabel} (${downloads.size})") },
                     icon = { Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     modifier = Modifier.testTag("manager_downloads_tab")
                 )
                 Tab(
                     selected = selectedSection == 1,
                     onClick = { selectedSection = 1 },
-                    text = { Text("أذونات المواقع (${sitePermissions.size})") },
+                    text = { Text("${strings.sitePermissionsTabLabel} (${sitePermissions.size})") },
                     icon = { Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     modifier = Modifier.testTag("manager_permissions_tab")
                 )
@@ -134,7 +136,7 @@ fun BrowserManagerSheet(
                     if (downloads.isEmpty()) {
                         item {
                             Text(
-                                text = "لا توجد تنزيلات مسجلة بعد. أي ملف تقوم بتنزيله من المتصفح سيظهر هنا تلقائياً عبر Android DownloadManager.",
+                                text = strings.emptyDownloadsMessage,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(14.dp)
@@ -218,7 +220,7 @@ fun BrowserManagerSheet(
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("إضافة قواعد أذونات للموقع الحالي ($currentHost)")
+                                Text("${strings.addCurrentSitePermButton} ($currentHost)")
                             }
                         }
                     }
@@ -231,7 +233,7 @@ fun BrowserManagerSheet(
                         if (sitePermissions.isEmpty()) {
                             item {
                                 Text(
-                                    text = "السياسة الافتراضية الآمنة: يتم رفض طلبات الكاميرا والميكروفون والموقع الجغرافي تلقائياً ما لم تمنح إذناً صريحاً للموقع هنا.",
+                                    text = strings.emptyPermissionsMessage,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(12.dp)
@@ -263,20 +265,20 @@ fun BrowserManagerSheet(
                                                 onClick = { onDeleteSitePermission(rule.host) },
                                                 modifier = Modifier.size(32.dp)
                                             ) {
-                                                Icon(Icons.Default.Delete, contentDescription = "حذف القاعدة", tint = Status5xx, modifier = Modifier.size(17.dp))
+                                                Icon(Icons.Default.Delete, contentDescription = strings.actionClose, tint = Status5xx, modifier = Modifier.size(17.dp))
                                             }
                                         }
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                                         PermissionToggleLine("JavaScript", rule.allowJavaScript) {
                                             onUpsertSitePermission(rule.copy(allowJavaScript = it))
                                         }
-                                        PermissionToggleLine("ملفات تعريف الارتباط (Cookies)", rule.allowCookies) {
+                                        PermissionToggleLine(strings.permCookiesLabel, rule.allowCookies) {
                                             onUpsertSitePermission(rule.copy(allowCookies = it))
                                         }
-                                        PermissionToggleLine("الكاميرا والميكروفون (Media)", rule.allowMedia) {
+                                        PermissionToggleLine(strings.permMediaLabel, rule.allowMedia) {
                                             onUpsertSitePermission(rule.copy(allowMedia = it))
                                         }
-                                        PermissionToggleLine("الموقع الجغرافي (Geolocation)", rule.allowLocation) {
+                                        PermissionToggleLine(strings.permLocationLabel, rule.allowLocation) {
                                             onUpsertSitePermission(rule.copy(allowLocation = it))
                                         }
                                     }

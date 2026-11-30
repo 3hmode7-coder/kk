@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import com.example.engine.ConsoleLogEntry
 import com.example.engine.ConsoleSeverity
 import com.example.engine.UrlUtils
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.ConsoleCommand
 import com.example.ui.theme.ConsoleError
 import com.example.ui.theme.ConsoleInfo
@@ -346,11 +347,12 @@ internal fun ConsoleTab(
         }
 
         // Real-time search box
+        val strings = LocalAppStrings.current
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Filter console output, source, or stack...", style = MonoSmallStyle) },
+                placeholder = { Text(strings.consoleSearchPlaceholder, style = MonoSmallStyle) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
@@ -441,9 +443,9 @@ internal fun ConsoleTab(
                 ) {
                     Text(
                         text = if (displayedSourceLogs.isEmpty()) {
-                            "Listening for live JavaScript console output (log, warn, error, uncaught exceptions) from the active page."
+                            strings.consoleEmptyListening
                         } else {
-                            "No console entries match the current filter."
+                            strings.consoleEmptyFiltered
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
@@ -29,6 +30,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,7 +43,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,7 +61,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.engine.NetworkRequestLog
+import com.example.engine.PythonCodeGenerator
+import com.example.engine.PythonHttpLibrary
 import com.example.engine.UrlUtils
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DevCyan
 import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.GlassSurface
@@ -77,9 +86,15 @@ fun NetworkDetailSheet(
     onCopyCurl: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    var selectedPythonLib by remember(request.id) { mutableStateOf(PythonHttpLibrary.REQUESTS) }
+    var showPythonPreview by remember(request.id) { mutableStateOf(false) }
+    val pythonCode = remember(request, selectedPythonLib) {
+        PythonCodeGenerator.generateFromNetworkLog(request, selectedPythonLib)
+    }
 
     fun copyToClipboard(text: String, confirmation: String) {
         clipboard.setText(AnnotatedString(text))
@@ -106,7 +121,7 @@ fun NetworkDetailSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "محلل تفاصيل الاتصال",
+                    text = strings.requestInspectorTitle,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -182,7 +197,7 @@ fun NetworkDetailSheet(
                             }
                         }
                         Text(
-                            text = "مصدر الالتقاط: ${request.captureSource}",
+                            text = "${strings.captureSourceLabel}: ${request.captureSource}",
                             style = MonoSmallStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -229,7 +244,7 @@ fun NetworkDetailSheet(
                         Icon(Icons.Default.NetworkPing, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("فحص حي", style = MaterialTheme.typography.labelLarge)
+                    Text(strings.liveProbeButtonLabel, style = MaterialTheme.typography.labelLarge)
                 }
 
                 Button(
@@ -243,7 +258,7 @@ fun NetworkDetailSheet(
                 ) {
                     Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_edit_replay), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Text(strings.editReplayButtonLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             }
 
@@ -253,7 +268,7 @@ fun NetworkDetailSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = { copyToClipboard(request.url, "تم نسخ رابط الاتصال") },
+                    onClick = { copyToClipboard(request.url, strings.copyUrlButtonLabel) },
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -261,14 +276,14 @@ fun NetworkDetailSheet(
                 ) {
                     Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("نسخ الرابط", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(strings.copyUrlButtonLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = {
                         copyToClipboard(
                             UrlUtils.formatNetworkLogAsText(request),
-                            "تم نسخ النص الكامل للاتصال"
+                            strings.copyTextButtonLabel
                         )
                     },
                     shape = RoundedCornerShape(16.dp),
@@ -278,7 +293,7 @@ fun NetworkDetailSheet(
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("نسخ النص", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(strings.copyTextButtonLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
 
                 OutlinedButton(
@@ -299,6 +314,136 @@ fun NetworkDetailSheet(
                 }
             }
 
+            // Convert to Python Action Bar (Quick Toggle + 1-Tap Copy + Share .py)
+            GlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                accentColor = Color(0xFFFACC15),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("network_python_converter_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Code,
+                                contentDescription = null,
+                                tint = Color(0xFFFACC15),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = strings.pythonConverterTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color(0xFFFACC15)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IconButton(
+                                onClick = { copyToClipboard(pythonCode, strings.pythonCopiedMessage) },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("network_copy_python_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = strings.actionCopyPython,
+                                    tint = DevCyan,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/x-python"
+                                        putExtra(Intent.EXTRA_SUBJECT, "vulpis_${request.method.lowercase()}_${request.host}.py")
+                                        putExtra(Intent.EXTRA_TEXT, pythonCode)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, strings.actionSharePython))
+                                },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("network_share_python_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = strings.actionSharePython,
+                                    tint = EmberOrange,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PythonHttpLibrary.entries.forEach { lib ->
+                            FilterChip(
+                                selected = selectedPythonLib == lib,
+                                onClick = {
+                                    selectedPythonLib = lib
+                                    showPythonPreview = true
+                                },
+                                label = { Text(lib.label, style = MonoSmallStyle) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFFFACC15).copy(alpha = 0.22f),
+                                    selectedLabelColor = Color(0xFFFACC15)
+                                ),
+                                modifier = Modifier.testTag("python_lib_${lib.label}")
+                            )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        OutlinedButton(
+                            onClick = { showPythonPreview = !showPythonPreview },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("network_toggle_python_preview_btn")
+                        ) {
+                            Text(
+                                text = if (showPythonPreview) "▲" else "▼",
+                                style = MonoSmallStyle
+                            )
+                        }
+                    }
+
+                    if (showPythonPreview) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("network_python_code_preview")
+                            ) {
+                                SelectionContainer {
+                                    Text(
+                                        text = pythonCode,
+                                        style = MonoSmallStyle,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (request.probeError != null) {
                 Text(
                     text = "خطأ الفحص: ${request.probeError}",
@@ -312,16 +457,16 @@ fun NetworkDetailSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SmallInfoCard("النوع", request.resourceType, Modifier.weight(1f))
-                SmallInfoCard("الزمن", request.durationMs?.let { "${it} ms" } ?: "—", Modifier.weight(1f))
-                SmallInfoCard("الحجم", UrlUtils.formatBytes(request.sizeBytes), Modifier.weight(1f))
-                SmallInfoCard("تحويلات", request.redirectCount.toString(), Modifier.weight(1f))
+                SmallInfoCard(strings.metricTypeLabel, request.resourceType, Modifier.weight(1f))
+                SmallInfoCard(strings.metricTimeLabel, request.durationMs?.let { "${it} ms" } ?: "—", Modifier.weight(1f))
+                SmallInfoCard(strings.metricSizeLabel, UrlUtils.formatBytes(request.sizeBytes), Modifier.weight(1f))
+                SmallInfoCard(strings.metricRedirectsLabel, request.redirectCount.toString(), Modifier.weight(1f))
             }
 
             if (request.cipherSuite.isNotBlank()) {
                 SelectionContainer {
                     Text(
-                        text = "تشفير TLS: ${request.cipherSuite}",
+                        text = "TLS: ${request.cipherSuite}",
                         style = MonoSmallStyle,
                         color = Status2xx
                     )
@@ -334,16 +479,16 @@ fun NetworkDetailSheet(
             }
 
             HeadersSection(
-                title = "ترويسات الطلب (Request Headers)",
+                title = strings.requestHeadersTitle,
                 headers = request.requestHeaders,
                 copyTag = "copy_request_headers_btn",
-                onCopy = { text -> copyToClipboard(text, "تم نسخ ترويسات الطلب") }
+                onCopy = { text -> copyToClipboard(text, strings.requestHeadersTitle) }
             )
             HeadersSection(
-                title = "ترويسات الاستجابة (Response Headers)",
+                title = strings.responseHeadersTitle,
                 headers = request.responseHeaders,
                 copyTag = "copy_response_headers_btn",
-                onCopy = { text -> copyToClipboard(text, "تم نسخ ترويسات الاستجابة") }
+                onCopy = { text -> copyToClipboard(text, strings.responseHeadersTitle) }
             )
 
             if (request.requestBodyPreview.isNotBlank()) {
@@ -432,9 +577,11 @@ private fun SecurityHeadersAuditCard(responseHeaders: Map<String, String>) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val auditStrings = LocalAppStrings.current
                 Icon(Icons.Default.Security, contentDescription = null, tint = DevCyan, modifier = Modifier.size(18.dp))
-                Text("تدقيق ترويسات الأمان", style = MaterialTheme.typography.titleSmall, color = DevCyan)
+                Text(auditStrings.securityHeadersAuditTitle, style = MaterialTheme.typography.titleSmall, color = DevCyan)
             }
+            val statusStrings = LocalAppStrings.current
             checks.forEach { (name, present) ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -453,7 +600,7 @@ private fun SecurityHeadersAuditCard(responseHeaders: Map<String, String>) {
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = if (present) "موجود" else "غير مضبوط",
+                            text = if (present) statusStrings.headerPresentLabel else statusStrings.headerMissingLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = if (present) Status2xx else Status4xx
                         )
@@ -498,7 +645,7 @@ private fun HeadersSection(
 
         if (headers.isEmpty()) {
             Text(
-                text = "اضغط «فحص حي عبر OkHttp» لجلب جميع ترويسات الخادم الكاملة.",
+                text = LocalAppStrings.current.emptyHeadersHint,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -1,16 +1,25 @@
 package com.example.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,15 +33,20 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -60,10 +76,16 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.example.data.BookmarkEntity
+import com.example.data.HistoryEntity
 import com.example.ui.i18n.LocalAppStrings
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -77,6 +99,9 @@ import com.example.engine.BrowserTab
 import com.example.engine.DevToolsDockState
 import com.example.engine.FindInPageState
 import com.example.engine.HOME_URL
+import com.example.engine.OmniboxSuggestionType
+import com.example.engine.PageCaptureHelper
+import com.example.engine.SearchEngine
 import com.example.engine.UrlUtils
 import com.example.ui.components.ApiComposerSheet
 import com.example.ui.components.BrowserManagerSheet
@@ -90,6 +115,7 @@ import com.example.ui.components.StartPage
 import com.example.ui.components.TabsSwitcherSheet
 import com.example.ui.components.WebViewContainer
 import com.example.ui.theme.DevCyan
+import com.example.ui.theme.EmberOrange
 import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.MonoSmallStyle
@@ -142,7 +168,43 @@ fun BrowserScreen(
     val isExecutingApiRequest by viewModel.isExecutingApiRequest.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val view = LocalView.current
     var isFloatingMenuOpen by remember { mutableStateOf(false) }
+    var isAddressBarRevealed by remember { mutableStateOf(false) }
+
+    // Automatically enter full-screen mode whenever a website opens or changes
+    LaunchedEffect(activeTab.id, activeTab.url) {
+        isAddressBarRevealed = false
+    }
+
+    val showTopAddressBar = activeTab.isHome || isAddressBarRevealed
+    val isImmersiveFullScreen = !activeTab.isHome &&
+        !isAddressBarRevealed &&
+        dockState == DevToolsDockState.CLOSED &&
+        activeOverlay == ActiveOverlay.NONE &&
+        selectedRequestId == null
+
+    // Hide Android system status/navigation bars automatically during full-screen web browsing
+    DisposableEffect(isImmersiveFullScreen, view) {
+        val window = context.findActivity()?.window
+        if (window != null && !view.isInEditMode) {
+            val controller = WindowCompat.getInsetsController(window, view)
+            if (isImmersiveFullScreen) {
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            val disposeWindow = context.findActivity()?.window
+            if (disposeWindow != null && !view.isInEditMode) {
+                WindowCompat.getInsetsController(disposeWindow, view)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
 
     fun shareActiveTabUrl() {
         if (activeTab.isHome) return
@@ -152,6 +214,18 @@ fun BrowserScreen(
             putExtra(Intent.EXTRA_TEXT, activeTab.url)
         }
         context.startActivity(Intent.createChooser(intent, "مشاركة رابط الصفحة"))
+    }
+
+    fun launchQrCodeScanner() {
+        PageCaptureHelper.launchQrScanner(
+            context = context,
+            onResult = { scanned -> viewModel.navigateActiveTab(scanned) },
+            onError = { msg -> viewModel.emitSnackbar(msg) }
+        )
+    }
+
+    val activeSearchEngine = remember(settings.searchEngine) {
+        SearchEngine.fromCode(settings.searchEngine)
     }
 
     val visibleNetworkLogs = remember(allNetworkLogs, activeTab.id, showAllStoredNetworkLogs) {
@@ -173,10 +247,11 @@ fun BrowserScreen(
         }
     }
 
-    // Predictive & intuitive back navigation across find bar, floating menu, overlays, DevTools, and WebView history
+    // Predictive & intuitive back navigation across find bar, floating menu, address bar, overlays, DevTools, and WebView history
     BackHandler(
         enabled = findInPageState.isOpen ||
             isFloatingMenuOpen ||
+            isAddressBarRevealed ||
             activeOverlay != ActiveOverlay.NONE ||
             selectedRequestId != null ||
             dockState != DevToolsDockState.CLOSED ||
@@ -187,6 +262,7 @@ fun BrowserScreen(
             activeOverlay != ActiveOverlay.NONE -> viewModel.setOverlay(ActiveOverlay.NONE)
             findInPageState.isOpen -> viewModel.closeFindInPage()
             isFloatingMenuOpen -> isFloatingMenuOpen = false
+            isAddressBarRevealed -> isAddressBarRevealed = false
             dockState != DevToolsDockState.CLOSED -> viewModel.closeDevTools()
             else -> viewModel.goBack()
         }
@@ -197,6 +273,7 @@ fun BrowserScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = {
                 SnackbarHost(hostState = snackbarHostState) { data ->
                     Snackbar(
@@ -209,13 +286,27 @@ fun BrowserScreen(
             },
             containerColor = Color.Transparent,
             topBar = {
-                CrystalTopAddressBar(
-                    activeTab = activeTab,
-                    tabCount = tabs.size,
-                    onOpenTabs = { viewModel.setOverlay(ActiveOverlay.TABS) },
-                    onNavigate = viewModel::navigateActiveTab,
-                    onReloadOrStop = viewModel::reloadOrStop
-                )
+                AnimatedVisibility(
+                    visible = showTopAddressBar,
+                    enter = slideInVertically { -it } + fadeIn(),
+                    exit = slideOutVertically { -it } + fadeOut()
+                ) {
+                    CrystalTopAddressBar(
+                        activeTab = activeTab,
+                        tabCount = tabs.size,
+                        bookmarks = bookmarks,
+                        history = history,
+                        searchEngine = activeSearchEngine,
+                        onOpenTabs = { viewModel.setOverlay(ActiveOverlay.TABS) },
+                        onNavigate = { target ->
+                            isAddressBarRevealed = false
+                            viewModel.navigateActiveTab(target)
+                        },
+                        onReloadOrStop = viewModel::reloadOrStop,
+                        onScanQr = ::launchQrCodeScanner,
+                        onCollapseToFullScreen = { isAddressBarRevealed = false }
+                    )
+                }
             }
         ) { innerPadding ->
             Box(
@@ -223,11 +314,15 @@ fun BrowserScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
+                val isFullScreenCanvas = !activeTab.isHome && !showTopAddressBar && dockState == DevToolsDockState.CLOSED
                 // Full-width Browser + Find in Page + DevTools split canvas
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .navigationBarsPadding()
+                        .then(
+                            if (isFullScreenCanvas) Modifier
+                            else Modifier.navigationBarsPadding()
+                        )
                 ) {
                         AnimatedVisibility(visible = findInPageState.isOpen && !activeTab.isHome) {
                             CrystalFindInPageBar(
@@ -235,7 +330,8 @@ fun BrowserScreen(
                                 onQueryChange = viewModel::updateFindInPageQuery,
                                 onPrev = { viewModel.findNextInPage(forward = false) },
                                 onNext = { viewModel.findNextInPage(forward = true) },
-                                onClose = viewModel::closeFindInPage
+                                onClose = viewModel::closeFindInPage,
+                                modifier = if (!showTopAddressBar) Modifier.statusBarsPadding() else Modifier
                             )
                         }
                         val webWeight = when (dockState) {
@@ -248,8 +344,15 @@ fun BrowserScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(webWeight)
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                                .clip(RoundedCornerShape(24.dp))
+                                .then(
+                                    if (isFullScreenCanvas) {
+                                        Modifier.testTag("webview_fullscreen_container")
+                                    } else {
+                                        Modifier
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            .clip(RoundedCornerShape(24.dp))
+                                    }
+                                )
                         ) {
                             // Keep WebViewContainer mounted so switching to StartPage or toggling DevTools preserves live tabs
                             WebViewContainer(
@@ -264,6 +367,16 @@ fun BrowserScreen(
                                 StartPage(
                                     isPrivateTab = activeTab.isPrivate,
                                     modifier = Modifier.fillMaxSize()
+                                )
+                            } else if (!showTopAddressBar && activeTab.isLoading && activeTab.progress in 1..99) {
+                                LinearProgressIndicator(
+                                    progress = { activeTab.progress / 100f },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.5.dp)
+                                        .align(Alignment.TopCenter),
+                                    color = if (activeTab.isPrivate) PrivateViolet else DevCyan,
+                                    trackColor = Color.Transparent
                                 )
                             }
                         }
@@ -310,6 +423,7 @@ fun BrowserScreen(
                                 onRunSecurityAudit = viewModel::auditActivePageSecurity,
                                 onToggleExtension = viewModel::toggleExtension,
                                 onCopyMessage = viewModel::emitSnackbar,
+                                onSelectViewportPreset = viewModel::applyViewportPreset,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f - webWeight)
@@ -350,7 +464,12 @@ fun BrowserScreen(
                         viewModel.setThemeMode(nextMode)
                     },
                     onOpenLibrary = { viewModel.setOverlay(ActiveOverlay.LIBRARY) },
-                    onOpenSettings = { viewModel.setOverlay(ActiveOverlay.SETTINGS) }
+                    onOpenSettings = { viewModel.setOverlay(ActiveOverlay.SETTINGS) },
+                    onScanQr = ::launchQrCodeScanner,
+                    onCaptureScreenshot = viewModel::captureActivePageScreenshot,
+                    onSavePdf = viewModel::saveActivePageAsPdf,
+                    isAddressBarVisible = showTopAddressBar,
+                    onToggleAddressBar = { isAddressBarRevealed = !isAddressBarRevealed }
                 )
             }
         }
@@ -393,6 +512,7 @@ fun BrowserScreen(
                 onDarkThemeChange = viewModel::setDarkTheme,
                 onThemeModeChange = viewModel::setThemeMode,
                 onLanguageChange = viewModel::setLanguageCode,
+                onSearchEngineChange = viewModel::setSearchEngine,
                 onDesktopDefaultChange = viewModel::setDefaultDesktopMode,
                 onAutoRecordNetworkChange = viewModel::setAutoRecordNetwork,
                 onJsEnabledChange = viewModel::setJavaScriptEnabled,
@@ -464,13 +584,14 @@ private fun CrystalFindInPageBar(
     onQueryChange: (String) -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     GlassSurface(
         shape = RoundedCornerShape(20.dp),
         accentColor = DevCyan,
         elevated = true,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 4.dp)
             .testTag("find_in_page_bar")
@@ -526,14 +647,32 @@ private fun CrystalFindInPageBar(
 private fun CrystalTopAddressBar(
     activeTab: BrowserTab,
     tabCount: Int,
+    bookmarks: List<BookmarkEntity>,
+    history: List<HistoryEntity>,
+    searchEngine: SearchEngine,
     onOpenTabs: () -> Unit,
     onNavigate: (String) -> Unit,
-    onReloadOrStop: () -> Unit
+    onReloadOrStop: () -> Unit,
+    onScanQr: () -> Unit,
+    onCollapseToFullScreen: () -> Unit = {}
 ) {
     var urlInput by remember(activeTab.id, activeTab.url) {
         mutableStateOf(if (activeTab.isHome) "" else activeTab.url)
     }
+    var isFocused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val strings = LocalAppStrings.current
+
+    val suggestions = remember(urlInput, isFocused, bookmarks, history, searchEngine) {
+        if (!isFocused || urlInput.isBlank()) emptyList()
+        else UrlUtils.suggestOmniboxEntries(
+            query = urlInput,
+            bookmarks = bookmarks,
+            history = history,
+            searchEngine = searchEngine,
+            limit = 4
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -556,7 +695,6 @@ private fun CrystalTopAddressBar(
             ) {
                 // Minimalist Liquid Glass omnibox capsule (Dark & Light adaptive)
                 val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                val strings = LocalAppStrings.current
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -586,9 +724,9 @@ private fun CrystalTopAddressBar(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 12.dp),
+                            .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (activeTab.isPrivate) {
                             Icon(
@@ -646,18 +784,38 @@ private fun CrystalTopAddressBar(
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                                     keyboardActions = KeyboardActions(
                                         onGo = {
+                                            isFocused = false
                                             focusManager.clearFocus()
                                             onNavigate(urlInput)
                                         }
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .onFocusChanged { isFocused = it.isFocused }
                                         .testTag("omnibox_url_input")
                                 )
                             }
                         }
 
-                        if (!activeTab.isHome) {
+                        if (activeTab.isHome || isFocused) {
+                            IconButton(
+                                onClick = {
+                                    isFocused = false
+                                    focusManager.clearFocus()
+                                    onScanQr()
+                                },
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .testTag("toolbar_qr_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.QrCodeScanner,
+                                    contentDescription = strings.actionScanQr,
+                                    tint = DevCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else {
                             IconButton(
                                 onClick = onReloadOrStop,
                                 modifier = Modifier.size(34.dp).testTag("toolbar_reload_btn")
@@ -666,6 +824,21 @@ private fun CrystalTopAddressBar(
                                     imageVector = if (activeTab.isLoading) Icons.Default.Close else Icons.Default.Refresh,
                                     contentDescription = if (activeTab.isLoading) stringResource(R.string.action_stop) else stringResource(R.string.action_reload),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    isFocused = false
+                                    focusManager.clearFocus()
+                                    onCollapseToFullScreen()
+                                },
+                                modifier = Modifier.size(34.dp).testTag("toolbar_fullscreen_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Fullscreen,
+                                    contentDescription = strings.actionFullScreen,
+                                    tint = DevCyan,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -708,6 +881,75 @@ private fun CrystalTopAddressBar(
             }
         }
 
+        // Smart Glass Omnibox Autocomplete Dropdown (Bookmarks + History + Search Engine)
+        AnimatedVisibility(visible = suggestions.isNotEmpty()) {
+            GlassSurface(
+                shape = RoundedCornerShape(20.dp),
+                accentColor = DevCyan,
+                elevated = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .testTag("omnibox_suggestions_card")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    suggestions.forEachIndexed { idx, suggestion ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    urlInput = suggestion.targetInput
+                                    isFocused = false
+                                    focusManager.clearFocus()
+                                    onNavigate(suggestion.targetInput)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("omnibox_suggestion_$idx"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            val (icon, tint) = when (suggestion.type) {
+                                OmniboxSuggestionType.BOOKMARK -> Icons.Default.Bookmark to EmberOrange
+                                OmniboxSuggestionType.HISTORY -> Icons.Default.History to PrivateViolet
+                                OmniboxSuggestionType.SEARCH -> Icons.Default.Search to DevCyan
+                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (suggestion.type == OmniboxSuggestionType.SEARCH) {
+                                        "${strings.omniboxSearchWith} ${suggestion.subtitle}: ${suggestion.title}"
+                                    } else {
+                                        suggestion.title
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (suggestion.type != OmniboxSuggestionType.SEARCH) {
+                                    Text(
+                                        text = suggestion.subtitle,
+                                        style = MonoSmallStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        if (idx < suggestions.lastIndex) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                        }
+                    }
+                }
+            }
+        }
+
         AnimatedVisibility(visible = activeTab.isLoading && activeTab.progress in 1..99) {
             LinearProgressIndicator(
                 progress = { activeTab.progress / 100f },
@@ -721,4 +963,10 @@ private fun CrystalTopAddressBar(
             )
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
